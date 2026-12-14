@@ -81,6 +81,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   selectLogoImage: () => ipcRenderer.invoke('select-logo-image'),
   selectImageFile: () => ipcRenderer.invoke('select-image-file'),
 
+  // ====== 공유 폴더 연동 ======
+  selectSharedFolder: () => ipcRenderer.invoke('select-shared-folder'),
+  listSharedWorkbooks: () => ipcRenderer.invoke('list-shared-workbooks'),
+  shareWorkbookToFolder: (workbookId: string) => ipcRenderer.invoke('share-workbook-to-folder', workbookId),
+  importSharedWorkbook: (filePath: string) => ipcRenderer.invoke('import-shared-workbook', filePath),
+  shareOdapNoteToFolder: (notePath: string, answerPath?: string | null, studentName?: string) =>
+    ipcRenderer.invoke('share-odap-note-to-folder', notePath, answerPath, studentName),
+  openSharedFolder: (subFolder?: 'workbooks' | 'odapnotes') => ipcRenderer.invoke('open-shared-folder', subFolder),
+
   // ====== 설정 ======
   getAppSettings: () => ipcRenderer.invoke('get-app-settings'),
   saveAppSettings: (settings: any) => ipcRenderer.invoke('save-app-settings', settings),

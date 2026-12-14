@@ -87,7 +87,8 @@ export async function importWorkbook(filePath: string): Promise<{ success: boole
       }
     });
 
-    // 질문 객체의 imagePath 업데이트 (다른 PC에서 가져왔을 경우 절대 경로가 달라지므로)
+    // 질문 객체의 imagePath / answerImagePath / sharedContextImagePath 업데이트
+    // (다른 PC에서 공유받았을 경우 절대 경로가 달라지므로 새 PC 이미지 폴더로 자동 보정)
     const updatedQuestions = questionsData.map((q: any) => {
       if (q.imagePath) {
         const fileName = path.basename(q.imagePath);
@@ -96,6 +97,10 @@ export async function importWorkbook(filePath: string): Promise<{ success: boole
       if (q.answerImagePath) {
         const answerFileName = path.basename(q.answerImagePath);
         q.answerImagePath = path.join(imageDir, answerFileName);
+      }
+      if (q.sharedContextImagePath) {
+        const sharedFileName = path.basename(q.sharedContextImagePath);
+        q.sharedContextImagePath = path.join(imageDir, sharedFileName);
       }
       return q;
     });

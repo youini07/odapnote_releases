@@ -1,10 +1,13 @@
 // ================================================================
-// pdfAnalyzer.ts - Gemini AI 기반 PDF 분석기 (개선 버전)
+// pdfAnalyzer.ts - Gemini 4 Hydrogen / Neon 기반 고품질 PDF 분석기
 //
-// 개선 사항:
-// 1. 같은 단(column)의 문제들을 동일 너비로 crop → 텍스트 크기 통일
-// 2. 빈 이미지 감지 (sharp stats) → 인식 실패 자동 필터링
-// 3. 문제 번호 연속성 검사 → 누락 구간 강화 프롬프트 재분석
+// 핵심 개선 사항:
+// 1. 모델 개편: 일반 추출 gemini-4-hydrogen / 심층 분석 gemini-4-neon
+// 2. 화질 개선: scale 4.5(324 DPI) 렌더링 + AI 전송용 경량 리사이즈 + 크롭 비손실 샤프닝
+// 3. 잘림 차단: Gemini 네이티브 box_2d(0~1000) + 소수점 오타 가짜3단 방어 +
+//               픽셀 잉크 경계 자동 확장 + 중앙 구분선 회피 + 이상치 Neon 자동 재분석
+// 4. 공통 보기: [N~M], <보기>, A단계 공통 지시문(sharedContexts) 추출·크롭·문제 연결
+// 5. 누락 복구: 갭 허용치 35 + 영문접두사/P접두사 버그 수정 + Neon 정밀 복구
 // ================================================================
 
 import { Path2D } from 'path2d';
@@ -22,122 +25,71 @@ if (typeof global !== 'undefined') {
 import { GoogleGenAI } from '@google/genai';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Question, AIQuestionResult } from './types.js';
-import { getQuestionImagePath, saveQuestions, getQuestions, getAppSettings, getDataDirectory, getWorkbooks, saveWorkbook } from './database.js';
+import { Question, WorkbookBlueprint, AppSettings } from './types.js';
+import {
+  getQuestionImagePath,
+  getQuestionsImageDir,
+  saveQuestions,
+  getQuestions,
+  getAppSettings,
+  getDataDirectory,
+  getWorkbooks,
+  saveWorkbook,
+} from './database.js';
+import { callGeminiGeneral, callGeminiDeep } from './aiModels.js';
+import {
+  ColumnLayout,
+  NormalizedQuestionItem,
+  parseRawBbox,
+  loadPageGreyscale,
+  detectVerticalDividerX,
+  normalizeColumnWidths,
+  detectPageAnomalies,
+  expandPixelBoxToWhitespace,
+} from './pdfGeometry.js';
 
 // 취소 토큰 관리용
-export const activeAnalyses: Record<string, { abort: boolean, workbookId?: string }> = {};
+export const activeAnalyses: Record<string, { abort: boolean; workbookId?: string }> = {};
 
 // 빈 이미지 판정 임계값 (채널 표준편차 평균)
-// 왜 5? 거의 흰색인 빈 공간은 stddev가 0~3 수준, 실제 내용이 있으면 20 이상
 const BLANK_IMAGE_THRESHOLD = 5;
-
-// 같은 단(column)으로 판정하는 x좌표 차이 임계값 (페이지 너비 대비 비율)
-// 왜 0.08? 같은 단에 속한 문제들의 x좌표는 보통 1~5% 이내로 유사
-const COLUMN_GROUP_THRESHOLD = 0.08;
-
-// [방어 2단계] 이전 페이지 대비 x좌표 허용 편차 (이보다 크면 이상치로 판단하고 보정)
-// 왜 0.08? 스캔된 PDF 특성상 약간의 픽셀 오차와 뒤틀림이 발생하므로 허용 범위를 넓힘 (5% -> 8%)
-const COLUMN_DEVIATION_THRESHOLD = 0.08;
-
-// [방어 3단계] 좌측 마진 안전 장치: 코드 레벨에서 강제 확보하는 최소 마진 비율
-// 왜 0.02? AI가 마진 지시를 무시해도 문제 번호가 잘리지 않도록 보장
-const LEFT_MARGIN_SAFETY = 0.02;
-
-/**
- * 단(column) 레이아웃 정보 - 페이지 간 전파용
- * 왜 필요? 같은 문제집은 거의 동일한 단 레이아웃을 유지하므로,
- * 이전 페이지의 성공적인 단 구조를 다음 페이지에 참조값으로 전달하여
- * AI가 단 기준점을 잘못 잡는 것을 방지
- */
-interface ColumnLayout {
-  columns: Array<{ left: number; right: number }>;
-  pageNumber: number;
-}
 
 let sharpModule: any = null;
 async function getSharp() {
   if (!sharpModule) {
     sharpModule = (await import('sharp')).default;
+    // 대용량 scale 4.5 렌더링 시 메모리 누적 방지
+    sharpModule.cache(false);
   }
   return sharpModule;
-}
-
-/**
- * Gemini 모델 호출 헬퍼 (사용자가 지정한 최신 gemini-3.8-flash 우선 호출)
- */
-async function callGemini(ai: GoogleGenAI, contents: any[]) {
-  // 최신 2026 모델 라인업으로 우선순위 재설정
-  const models = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-1.5-flash'];
-  let lastErr: any = null;
-  for (const model of models) {
-    try {
-      console.log(`[Gemini] ${model} 모델에 이미지 분석 요청 중...`);
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-      });
-      console.log(`[Gemini] 분석 완료 (성공)`);
-      return response;
-    } catch (err: any) {
-      lastErr = err;
-      const msg = err?.message || String(err);
-      console.warn(`[Gemini] ${model} 모델 호출 실패:`, msg);
-      if (msg.includes('404') || msg.includes('not found') || msg.includes('NOT_FOUND') || msg.includes('unsupported') || msg.includes('400')) {
-        console.warn(`[Gemini] ${model} 접근 불가, 다음 모델 시도 중...`);
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw lastErr;
-}
-
-/**
- * Gemini Pro 모델 호출 헬퍼 (레이아웃 분석 등 고정밀 작업용)
- */
-async function callGeminiPro(ai: GoogleGenAI, contents: any[]) {
-  const models = ['gemini-3.1-pro-preview', 'gemini-2.5-pro', 'gemini-2.0-pro'];
-  let lastErr: any = null;
-  for (const model of models) {
-    try {
-      console.log(`[Gemini Pro] ${model} 모델에 이미지 분석 요청 중...`);
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-      });
-      console.log(`[Gemini Pro] 분석 완료 (성공)`);
-      return response;
-    } catch (err: any) {
-      lastErr = err;
-      const msg = err?.message || String(err);
-      console.warn(`[Gemini Pro] ${model} 모델 호출 실패:`, msg);
-      if (msg.includes('404') || msg.includes('not found') || msg.includes('NOT_FOUND') || msg.includes('unsupported') || msg.includes('400')) {
-        console.warn(`[Gemini Pro] ${model} 접근 불가, 다음 모델 시도 중...`);
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw lastErr;
 }
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
 
 /**
+ * AI 전송용 경량 JPEG Base64 생성
+ * 왜? 원본은 324 DPI 초고해상도(수 MB)로 크롭 화질을 보존하되,
+ * AI 좌표 인식에는 1600px 폭이면 충분하며 API 속도·안정성이 크게 향상됨
+ */
+async function buildAiInputImage(pageImgPath: string): Promise<{ mimeType: string; data: string }> {
+  const sharp = await getSharp();
+  const buf = await sharp(pageImgPath)
+    .resize({ width: 1600, withoutEnlargement: true })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+  return { mimeType: 'image/jpeg', data: buf.toString('base64') };
+}
+
+/**
  * crop된 이미지가 빈 공간(거의 균일한 색상)인지 검사
- * 왜 필요? AI가 문제 번호를 잘못 인식하여 빈 영역을 잡았을 때 자동으로 걸러내기 위함
  */
 async function isBlankImage(imagePath: string): Promise<boolean> {
   try {
     const sharp = await getSharp();
     const stats = await sharp(imagePath).stats();
-    // 모든 채널의 표준편차가 매우 낮으면 빈 이미지로 판단
-    const avgStdDev = stats.channels.reduce(
-      (sum: number, ch: { stdev: number }) => sum + ch.stdev, 0
-    ) / stats.channels.length;
-    
-    console.log(`[BlankCheck] ${path.basename(imagePath)}: 평균 stddev = ${avgStdDev.toFixed(2)}`);
+    const avgStdDev =
+      stats.channels.reduce((sum: number, ch: { stdev: number }) => sum + ch.stdev, 0) /
+      stats.channels.length;
     return avgStdDev < BLANK_IMAGE_THRESHOLD;
   } catch (e) {
     console.error(`[BlankCheck] 이미지 검사 실패:`, e);
@@ -146,187 +98,63 @@ async function isBlankImage(imagePath: string): Promise<boolean> {
 }
 
 /**
- * 같은 페이지 내 문제들을 단(column) 기준으로 그룹핑하고,
- * 같은 단의 모든 문제 bbox를 동일한 너비(단 전체 너비)로 확장
- * 
- * [개선] 이전 페이지의 단 구조를 참조하여 이상치를 감지하고 자동 보정
- * 
- * 왜 필요? AI가 문제 내용에 맞게 타이트하게 bbox를 잡으면,
- * 짧은 문제(예: "0001 A(3),B(7)")의 이미지가 작아서
- * 오답노트에서 fit할 때 텍스트가 확대되어 보이는 문제를 해결
- * 
- * 같은 단이면 동일 너비 → 동일 텍스트 스케일 보장
- */
-function normalizeColumnWidths(
-  bboxes: Array<{ number: string; bbox: { x: number; y: number; width: number; height: number } }>,
-  prevColumnLayout?: ColumnLayout
-): {
-  normalized: Array<{ number: string; bbox: { x: number; y: number; width: number; height: number } }>;
-  columnLayout: ColumnLayout;
-  hasOutlier: boolean;
-} {
-  if (bboxes.length === 0) return {
-    normalized: bboxes,
-    columnLayout: { columns: [], pageNumber: 0 },
-    hasOutlier: false
-  };
-
-  // 1단계: x좌표 기준으로 문제들을 단(column)으로 그룹핑
-  const sorted = [...bboxes].sort((a, b) => a.bbox.x - b.bbox.x);
-  const columns: Array<typeof bboxes> = [];
-  
-  for (const item of sorted) {
-    let assigned = false;
-    for (const col of columns) {
-      const colX = col[0].bbox.x;
-      if (Math.abs(item.bbox.x - colX) < COLUMN_GROUP_THRESHOLD) {
-        col.push(item);
-        assigned = true;
-        break;
-      }
-    }
-    if (!assigned) {
-      columns.push([item]);
-    }
-  }
-
-  // 2단계: 각 단의 경계를 명확하게 지정하여 모든 문제의 너비를 완벽히 통일
-  // 단을 x좌표 순으로 정렬
-  columns.sort((a, b) => Math.min(...a.map(q => q.bbox.x)) - Math.min(...b.map(q => q.bbox.x)));
-
-  const currentLayout: ColumnLayout = { columns: [], pageNumber: 0 };
-  let hasOutlier = false;
-  
-  // [방어 2단계] 이전 페이지 단 구조와 비교하여 이상치 감지 및 보정
-  // 왜? AI가 새 페이지에서 단 기준점을 크게 잘못 잡으면 해당 페이지 전체가 잘림
-  if (prevColumnLayout && prevColumnLayout.columns.length > 0 && columns.length === prevColumnLayout.columns.length) {
-    for (let i = 0; i < columns.length; i++) {
-      const col = columns[i];
-      const prevCol = prevColumnLayout.columns[i];
-      const currentLeft = Math.min(...col.map(q => q.bbox.x));
-      const deviation = currentLeft - prevCol.left;
-      
-      // x좌표가 이전 페이지보다 오른쪽으로 크게 이동한 경우 (좌측 잘림 위험 → 가장 치명적)
-      if (deviation > COLUMN_DEVIATION_THRESHOLD) {
-        console.warn(`[ColumnFix] 단 ${i+1} x좌표 이상치 감지: 현재=${currentLeft.toFixed(3)}, 이전=${prevCol.left.toFixed(3)}, 편차=+${deviation.toFixed(3)} → 이전 값으로 보정`);
-        hasOutlier = true;
-        for (const item of col) {
-          item.bbox.x = prevCol.left;
-        }
-      }
-      // x좌표가 왼쪽으로 크게 이동한 경우도 비정상이지만, 좌측 잘림보다는 덜 치명적
-      // 왼쪽으로의 편차가 매우 클 때만 보정 (10% 이상)
-      else if (deviation < -COLUMN_DEVIATION_THRESHOLD * 2) {
-        console.warn(`[ColumnFix] 단 ${i+1} x좌표 좌측 이상치: 현재=${currentLeft.toFixed(3)}, 이전=${prevCol.left.toFixed(3)}, 편차=${deviation.toFixed(3)} → 이전 값으로 보정`);
-        hasOutlier = true;
-        for (const item of col) {
-          item.bbox.x = prevCol.left;
-        }
-      }
-    }
-  } else if (prevColumnLayout && prevColumnLayout.columns.length > 0 && columns.length !== prevColumnLayout.columns.length) {
-    // 단 개수가 다른 경우: 페이지 레이아웃이 변경되었을 수 있음 (1단↔2단 전환 등)
-    // 이 경우 이전 레이아웃을 강제 적용하지 않고 경고만 출력
-    console.warn(`[ColumnFix] 단 개수 변화 감지: 이전=${prevColumnLayout.columns.length}단, 현재=${columns.length}단 → 보정 생략 (레이아웃 전환 가능성)`);
-  }
-
-  const normalized: typeof bboxes = [];
-  
-  for (let i = 0; i < columns.length; i++) {
-    const col = columns[i];
-    // 단의 왼쪽 경계: 현재 단에서 가장 작은 x값
-    const rawColLeft = Math.min(...col.map(q => q.bbox.x));
-    
-    // [방어 3단계] 좌측 마진 안전 장치
-    // AI가 마진 지시를 무시해도 코드에서 최소 마진을 강제 확보
-    let colLeft = Math.max(0, rawColLeft - LEFT_MARGIN_SAFETY);
-    // 이전 단의 우측 경계를 침범하지 않도록 가드
-    if (i > 0 && currentLayout.columns.length > 0) {
-      const prevColRight = currentLayout.columns[i - 1].right;
-      colLeft = Math.max(colLeft, prevColRight + 0.005);
-    }
-    
-    // 단의 오른쪽 경계 결정:
-    // 1. AI가 반환한 해당 단 문제들의 실제 오른쪽 끝(x + width) 중 최대값 사용
-    // 2. 다음 단이 있으면 다음 단 시작점 직전으로 제한 (단 침범 방지)
-    // 3. 마지막 단이면 페이지 끝(1.0)으로 제한
-    const maxAiRight = Math.max(...col.map(q => q.bbox.x + q.bbox.width));
-    let colRight: number;
-    if (i < columns.length - 1) {
-      const nextColLeft = Math.min(...columns[i + 1].map(q => q.bbox.x));
-      // AI가 인식한 오른쪽 끝(maxAiRight)에 2% 정도의 여유 마진만 부드럽게 추가 (강제 풀확장 아님)
-      // 단, 다음 문제(오른쪽 단)를 침범하지 않도록 경계선(nextColLeft - 0.5%) 설정
-      colRight = Math.min(maxAiRight + 0.02, nextColLeft - 0.005);
-    } else {
-      // 마지막 단: 우측 여유 마진 3%
-      colRight = Math.min(maxAiRight + 0.03, 1.0);
-    }
-
-    // 단 전체 너비
-    const colWidth = colRight - colLeft;
-
-    console.log(`[ColumnNorm] 단 ${i+1}: x=${colLeft.toFixed(3)}, right=${colRight.toFixed(3)}, width=${colWidth.toFixed(3)}, 문제 ${col.length}개`);
-    
-    // 현재 단 구조를 레이아웃에 기록 (다음 페이지에 전파용)
-    currentLayout.columns.push({ left: colLeft, right: colRight });
-
-    for (const item of col) {
-      normalized.push({
-        number: item.number,
-        bbox: {
-          x: colLeft,
-          y: item.bbox.y,
-          width: colWidth,
-          height: item.bbox.height
-        }
-      });
-    }
-  }
-
-  return { normalized, columnLayout: currentLayout, hasOutlier };
-}
-
-/**
- * 문제 번호에서 문자(prefix)와 숫자 부분을 분리합니다.
- * 예: "A01" -> { prefix: "A", num: 1, padLength: 2, original: "A01" }
+ * 문제 번호 문자열에서 접두사와 숫자를 분리 (이중 접두사 P020_P020_도 안전 제거)
  */
 function parseNumberFormat(numStr: string) {
-  const coreNumber = numStr.replace(/^P\d+[_ \-]/, '');
+  const coreNumber = String(numStr || '')
+    .replace(/^(?:P\d+[_ \-])+/i, '')
+    .replace(/번$/g, '')
+    .trim();
   const match = coreNumber.match(/^(.*?)(\d+)$/);
   if (!match) return null;
   return {
     prefix: match[1],
     num: parseInt(match[2], 10),
     padLength: match[2].length,
-    original: numStr
+    core: coreNumber,
+    original: numStr,
   };
 }
 
+function normalizeCoreNumber(raw: string): string {
+  let cleaned = String(raw || '')
+    .replace(/^(?:P\d+[_ \-])+/i, '')
+    .replace(/번$/g, '')
+    .trim();
+  if (/^\d+$/.test(cleaned)) {
+    cleaned = cleaned.padStart(4, '0');
+  }
+  return cleaned;
+}
+
 /**
- * 숫자형 및 영문혼합 문제 번호(A01, B01 등)의 연속성을 검사하여 누락된 번호와 해당 페이지 범위를 반환
+ * 숫자형 및 영문혼합 문제 번호(A01, I10 등)의 연속성을 검사하여 누락된 번호와 의심 페이지를 반환
+ * [수정] 기존 gap<=10 제한을 35로 상향하여 통페이지 누락(15~25문항)도 정확히 탐지
  */
-function findMissingNumbers(questions: Question[]): { missing: string[]; pages: number[] } {
-  // 접두사(prefix)별로 그룹핑
-  const groups: Record<string, Array<{ num: number; padLength: number; page: number; original: string }>> = {};
-  
+function findMissingNumbers(questions: Question[]): {
+  missing: Array<{ label: string; prefix: string; num: number }>;
+  pages: number[];
+} {
+  const groups: Record<string, Array<{ num: number; padLength: number; page: number }>> = {};
+
   for (const q of questions) {
     const parsed = parseNumberFormat(q.number);
-    if (parsed) {
-      if (!groups[parsed.prefix]) groups[parsed.prefix] = [];
-      groups[parsed.prefix].push({
-        num: parsed.num,
-        padLength: parsed.padLength,
-        page: q.page,
-        original: parsed.original
-      });
-    }
+    if (!parsed) continue;
+    // 우공비Q 같은 페이지별 리셋 서브번호(01-1 등)는 과도한 오탐을 막기 위해 같은 접두사 내에서만 체크
+    if (!groups[parsed.prefix]) groups[parsed.prefix] = [];
+    groups[parsed.prefix].push({
+      num: parsed.num,
+      padLength: parsed.padLength,
+      page: q.page,
+    });
   }
 
-  const missing: string[] = [];
+  const missing: Array<{ label: string; prefix: string; num: number }> = [];
   const pages: Set<number> = new Set();
 
   for (const prefix of Object.keys(groups)) {
-    const list = groups[prefix].sort((a, b) => a.num - b.num);
+    const sorted = groups[prefix].sort((a, b) => a.num - b.num);
+    const list = sorted.filter((v, idx) => idx === 0 || v.num !== sorted[idx - 1].num);
     if (list.length < 2) continue;
 
     for (let i = 0; i < list.length - 1; i++) {
@@ -334,14 +162,19 @@ function findMissingNumbers(questions: Question[]): { missing: string[]; pages: 
       const next = list[i + 1];
       const gap = next.num - curr.num;
 
-      // 간격이 1보다 크고 10 이하일 때 누락으로 간주
-      if (gap > 1 && gap <= 10) {
+      if (gap > 1 && gap <= 35) {
         for (let n = curr.num + 1; n < next.num; n++) {
-          const missingStr = prefix + String(n).padStart(curr.padLength, '0');
-          missing.push(missingStr);
+          const label = prefix + String(n).padStart(curr.padLength, '0');
+          missing.push({ label, prefix, num: n });
         }
-        for (let p = curr.page; p <= next.page; p++) {
-          pages.add(p);
+        const pStart = Math.min(curr.page, next.page);
+        const pEnd = Math.max(curr.page, next.page);
+        // 페이지 간격이 비정상적으로 크지 않을 때만 범위 추가 (최대 5페이지)
+        if (pEnd - pStart <= 5) {
+          for (let p = pStart; p <= pEnd; p++) pages.add(p);
+        } else {
+          pages.add(curr.page);
+          pages.add(next.page);
         }
       }
     }
@@ -351,396 +184,604 @@ function findMissingNumbers(questions: Question[]): { missing: string[]; pages: 
 }
 
 /**
- * 기본 AI 프롬프트 생성
+ * [Stage 0] 상위 교재 구조(Blueprint) 심층 분석 (Gemini 4 Neon 1회 호출)
+ * 교재의 단 구조, 번호 체계, 공통 보기 패턴, 제외 영역을 파악해 전 페이지에 주입
  */
-function buildPrompt(typeLabel: string, pageNumber: number, extraHints?: string, startNumber?: string, prevColumnLayout?: ColumnLayout): string {
-  let prompt = `
-이 이미지는 ${typeLabel}의 ${pageNumber}페이지입니다.
-이 페이지에 있는 '모든 문제 번호'와 '해당 문제의 전체 영역(bbox)'을 찾아주세요.
-
-[다단(Multi-Column) 레이아웃 인식 규칙 - 최우선]
-이 페이지는 1단 또는 2단(좌/우) 레이아웃일 수 있습니다.
-1. 먼저 페이지의 레이아웃 구조를 파악하세요. 좌측 단과 우측 단에 각각 다른 문제들이 배치되어 있을 수 있습니다.
-2. 각 문제의 bbox는 **자신이 속한 단(column) 내에서만** 설정해야 합니다. 절대로 다른 단의 영역을 침범하면 안 됩니다.
-3. 2단 구성일 경우: 좌측 단 문제의 bbox width는 대략 0.45~0.5 이내, 우측 단도 마찬가지입니다. 한 문제의 width가 0.7 이상이 되면 안 됩니다(1단 전체 폭 문제가 아닌 한).
-4. 유형 설명이나 개념 정리 등 '문제 번호가 없는 영역'은 무시하세요. 오직 문제 번호가 있는 실제 문제만 추출합니다.
-5. [2단 레이아웃 x좌표 가이드] 일반적으로 좌측 단의 문제 번호는 x=0.02~0.08 범위에서 시작합니다. 좌측 단의 x가 0.10 이상이면 문제 번호가 잘릴 위험이 있으니, 반드시 문제 번호 왼쪽 끝에 충분한 여유를 두세요.
-
-[영역(bbox) 추출 핵심 규칙]
-1. bbox는 '문제 번호'부터 시작하여, 해당 문제에 속하는 '텍스트', '보기', '그림', '그래프'를 모두 포함하는 박스여야 합니다.
-2. 만약 문제에 그림/도형이 포함되어 있다면 그 그림까지 반드시 bbox에 포함시키세요. 그림이 문제 번호 옆이나 아래에 있을 수 있습니다.
-3. [중요] bbox의 아래쪽 경계(height)는 해당 문제의 마지막 텍스트나 도형이 끝나는 지점에 맞춰 다음 문제 전까지의 불필요한 빈 공간은 최소화하세요.
-4. [매우 중요] bbox의 가로 폭(width)은 절대 마지막 줄의 길이에 맞추어 좁게 줄이면 안 됩니다. 문제 전체 내용 중 **가장 가로로 긴(넓은) 텍스트나 그림을 기준으로** 충분히 넓게 잡아서, 윗부분의 긴 문장이 오른쪽에서 잘리는 일이 없도록 강력히 주의하세요.
-5. bbox의 x 좌표(왼쪽 경계)는 문제 번호의 글자 시작점에 너무 딱 맞추지 말고, 우측 여백처럼 **왼쪽으로도 아주 약간(약 1~2% 정도)의 여유 공간(마진)**을 두어 문제 번호가 잘리지 않고 보기 좋게 포함되도록 하세요.
-
-[빈 공간 및 오인식 방지 규칙]
-1. bbox 안에 반드시 '문제 번호'가 명확하게 보여야 합니다.
-2. 문제 번호가 없는 '유형 설명', '개념 정리', '공식', '페이지 번호', '장식' 등은 절대 추출하지 마세요.
-
-[문제 번호 추출 규칙]
-1. 문제 번호는 보통 문단의 맨 왼쪽(좌상단)에 위치합니다. 
-2. 문제 번호 뒤에 '번'이라는 글자가 있다면 제거해주세요. (예: "0001번" -> "0001", "1번" -> "1")
-3. 단순한 숫자가 아닐 수 있습니다 (예: "1-01").
-
-[고도화된 문제 번호(캡션) 생성 가이드]
-네이밍할 때 중간에 유형이나 텍스트 등은 모두 제외하고 순수하게 문제 앞에 있는 숫자(및 텍스트 내 기호 포함)만 추출하세요.
-그리고 각 문제 번호의 앞부분에 페이지 정보를 결합하여 고유한 번호를 만드세요. 페이지는 세 자리 숫자로 패딩합니다 (예: 11페이지 -> 011).
-- 조립 공식: "P" + [세 자리 페이지 번호] + "_" + [화면에 보이는 문제 번호 그대로]
-- 적용 예시: 페이지가 11이고 문항 번호가 "08"인 경우 -> "P011_08"
-- 적용 예시: 페이지가 11이고 문항 번호가 "08-1"인 경우 -> "P011_08-1"
-이 공식을 적용하여 'number' 필드가 모두 "P{페이지}_"로 시작하게 통일해주세요.
-`;
-
-  if (startNumber) {
-    prompt += `\n[강력한 힌트: 문제 번호 형식 및 기준]
-사용자가 입력한 기준 문제 번호는 "${startNumber}" 입니다.
-이 문제집의 모든 문제 번호는 "${startNumber}" 와 같은 구조적 형식(알파벳 접두사, 0-패딩 자릿수 등)을 지니고 있으며, 순차적으로 증가합니다. 
-(예를 들어 기준 번호가 A01 이라면, A02, A03... 이런 식의 번호가 계속 등장합니다.)
-이 형식을 염두에 두고 빠짐없이 문제를 찾아주세요.\n`;
-  }
-
-  // [방어 1단계] 이전 페이지의 성공적인 단 구조를 AI에 참조값으로 전달
-  if (prevColumnLayout && prevColumnLayout.columns.length > 0) {
-    prompt += `\n[이전 페이지 참조 레이아웃 - 매우 중요]\n`;
-    prompt += `이전 페이지(${prevColumnLayout.pageNumber}페이지)에서 성공적으로 분석된 단(column) 구조는 다음과 같습니다:\n`;
-    for (let i = 0; i < prevColumnLayout.columns.length; i++) {
-      const col = prevColumnLayout.columns[i];
-      prompt += `  - ${i + 1}단: x 시작=${col.left.toFixed(3)}, x 끝=${col.right.toFixed(3)}\n`;
-    }
-    prompt += `같은 문제집이므로 이 페이지도 거의 동일한 단 구조를 가질 가능성이 높습니다.\n`;
-    prompt += `각 문제의 bbox x좌표를 이 참조값 근처로 설정해주세요.\n`;
-    prompt += `특히 좌측 단의 x 시작점이 참조값보다 오른쪽으로 5% 이상 밀려서는 안 됩니다.\n`;
-  }
-
-  if (extraHints) {
-    prompt += `\n${extraHints}\n`;
-  }
-
-  prompt += `
-반드시 순수 JSON 형식으로 다음 구조에 맞춰 반환하세요.
-{
-  "questions": [
-    {
-      "number": "0015",
-      "bbox": { "x": 0.1, "y": 0.2, "width": 0.4, "height": 0.15 }
-    }
-  ]
-}
-x, y, width, height는 페이지 전체 너비/높이 대비 비율(0~1)입니다.
-규칙: 모든 문제를 빠짐없이 적어주세요.
-`;
-  return prompt;
-}
-
-/**
- * Pro 모델을 사용하여 페이지의 레이아웃(단 구조)만 분석
- */
-async function analyzePageLayout(
+async function analyzeWorkbookBlueprint(
   ai: GoogleGenAI,
   pageImgPath: string,
-  pageCounter: number,
-  typeLabel: string
-): Promise<ColumnLayout | null> {
-  const base64Img = fs.readFileSync(pageImgPath).toString('base64');
-  const prompt = `
-이 이미지는 ${typeLabel}의 ${pageCounter}페이지입니다.
-이 페이지의 전체적인 단(column) 레이아웃 구조만 파악해서 JSON으로 반환해주세요.
+  pageNumber: number,
+  typeLabel: string,
+  settings: AppSettings
+): Promise<WorkbookBlueprint | null> {
+  try {
+    const imgInput = await buildAiInputImage(pageImgPath);
+    const prompt = `
+이 이미지는 한국 학습 교재(${typeLabel})의 ${pageNumber}페이지 샘플입니다.
+문제 추출 전에 이 문제집의 전체 편집 레이아웃 구조(Blueprint)를 심층 분석해 순수 JSON으로 반환하세요.
 
-[규칙]
-1. 이 페이지가 1단인지 2단(좌/우)인지 파악하세요.
-2. 각 단의 x 시작점(left)과 x 끝점(right)을 0~1 사이 비율로 반환하세요.
-3. 예를 들어 2단이라면 좌측 단은 약 x:0.03~0.47, 우측 단은 약 x:0.50~0.97 정도일 것입니다.
+[분석 항목]
+1. columnCount: 주 단 개수 (1 또는 2)
+2. columns: 각 주 단의 x 시작(left)과 x 끝(right) 비율 (0~1)
+3. dividerX: 2단 사이에 중앙 수직 구분선(점선/실선)이 있으면 그 x좌표 (0~1), 없으면 null
+4. hasFourColumnSection: 기초연산(쎈/RPM A단계 등)처럼 2단 안에 2소열(총 4열)이 존재하는 스타일인지 여부 (true/false)
+5. numberingStyle: "sequential" | "prefix_alpha" | "sub_hyphen" | "page_reset" | "mixed"
+6. numberingExamples: 화면에 보이는 실제 문제 번호 예시 3~5개 (예: ["0001", "0002"] 또는 ["A01", "A02"] 또는 ["01", "01-1"])
+7. sharedContextPatterns: 이어지는 문제들이 공유하는 보기/지시문 스타일 (예: ["[0001~0008] 다음을 구하시오", "[12~14] 다음 그림을 보고"])
+8. excludeHints: 추출에서 제외해야 할 영역 특징 (예: ["유형 대표 박스", "개념 정리 박스", "상단 단원 헤더"])
 
-반드시 아래와 같은 JSON 배열로 반환하세요. 마크다운(\`\`\`) 없이 순수 JSON만 반환하세요:
-[
-  { "left": 0.03, "right": 0.47 },
-  { "left": 0.50, "right": 0.97 }
-]
+반드시 마크다운 태그 없이 아래 순수 JSON 객체만 반환하세요:
+{
+  "columnCount": 2,
+  "columns": [{ "left": 0.04, "right": 0.48 }, { "left": 0.52, "right": 0.96 }],
+  "dividerX": 0.50,
+  "hasFourColumnSection": false,
+  "numberingStyle": "sequential",
+  "numberingExamples": ["0001", "0002"],
+  "sharedContextPatterns": ["[0001~0004] 공통 지시문"],
+  "excludeHints": ["개념 정리 박스"]
+}
 `;
 
-  try {
-    const response = await callGeminiPro(ai, [
-      {
-        inlineData: {
-          data: base64Img,
-          mimeType: 'image/png'
-        }
-      },
-      prompt
-    ]);
+    const res = await callGeminiDeep(ai, [{ inlineData: imgInput }, prompt], settings.deepModel);
+    const clean = res.text.replace(/```json/gi, '').replace(/```/g, '').trim();
+    const match = clean.match(/\{[\s\S]*\}/);
+    const parsed = JSON.parse(match ? match[0] : clean);
 
-    const jsonStr = (response.text || '').replace(/```json/g, '').replace(/```/g, '').trim();
-    const parsed = JSON.parse(jsonStr);
-    
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      console.log(`[Pro Layout] p.${pageCounter} 분석 성공: ${parsed.length}단 구조`);
-      return { columns: parsed, pageNumber: pageCounter };
+    if (parsed && Array.isArray(parsed.columns) && parsed.columns.length > 0) {
+      const bp: WorkbookBlueprint = {
+        columnCount: parsed.columnCount || parsed.columns.length,
+        columns: parsed.columns,
+        dividerX: typeof parsed.dividerX === 'number' ? parsed.dividerX : undefined,
+        hasFourColumnSection: Boolean(parsed.hasFourColumnSection),
+        numberingStyle: parsed.numberingStyle || 'sequential',
+        numberingExamples: Array.isArray(parsed.numberingExamples) ? parsed.numberingExamples : [],
+        sharedContextPatterns: Array.isArray(parsed.sharedContextPatterns) ? parsed.sharedContextPatterns : [],
+        excludeHints: Array.isArray(parsed.excludeHints) ? parsed.excludeHints : [],
+        analyzedModel: res.usedModel,
+      };
+      console.log(`[Blueprint] p.${pageNumber} 교재 구조 분석 완료 (${res.usedModel}): ${bp.columnCount}단, 번호=${bp.numberingStyle}`);
+      return bp;
     }
   } catch (err: any) {
-    console.error(`[Pro Layout] 분석 실패:`, err.message);
+    console.warn(`[Blueprint] 교재 구조 분석 실패 (기본 모드 진행):`, err?.message || err);
   }
   return null;
 }
 
 /**
- * 확정된 레이아웃(Pro 결과)을 바탕으로 Flash에게 구체적인 범위를 지정하는 프롬프트 생성
+ * 심층 모델(Gemini 4 Neon)을 사용한 단일 페이지 단 구조 정밀 분석
  */
-function buildPromptWithLayout(typeLabel: string, pageNumber: number, layout: ColumnLayout, extraHints?: string, startNumber?: string): string {
+async function analyzePageLayout(
+  ai: GoogleGenAI,
+  pageImgPath: string,
+  pageCounter: number,
+  typeLabel: string,
+  settings: AppSettings
+): Promise<ColumnLayout | null> {
+  const imgInput = await buildAiInputImage(pageImgPath);
+  const prompt = `
+이 이미지는 ${typeLabel}의 ${pageCounter}페이지입니다.
+이 페이지의 단(column) 레이아웃 구조만 정확히 파악해서 순수 JSON 배열로 반환하세요.
+
+[규칙]
+1. 1단인지 2단(좌/우)인지 파악하세요. (A단계 기초연산 4소열이면 4개 열을 모두 반환)
+2. 각 단의 x 시작점(left)과 x 끝점(right)을 0~1 사이 비율로 반환하세요.
+3. 중앙에 점선/실선 구분선이 있으면 그 구분선을 포함하지 않도록 양쪽 단 경계를 구분선 안쪽으로 잡으세요.
+
+마크다운(\`\`\`) 없이 순수 JSON 배열만 반환하세요:
+[
+  { "left": 0.04, "right": 0.48 },
+  { "left": 0.52, "right": 0.96 }
+]
+`;
+
+  try {
+    const res = await callGeminiDeep(ai, [{ inlineData: imgInput }, prompt], settings.deepModel);
+    const jsonStr = res.text.replace(/```json/gi, '').replace(/```/g, '').trim();
+    const match = jsonStr.match(/\[[\s\S]*\]/);
+    const parsed = JSON.parse(match ? match[0] : jsonStr);
+
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      console.log(`[Deep Layout] p.${pageCounter} 분석 성공 (${res.usedModel}): ${parsed.length}단`);
+      return { columns: parsed, pageNumber: pageCounter };
+    }
+  } catch (err: any) {
+    console.error(`[Deep Layout] p.${pageCounter} 분석 실패:`, err?.message || err);
+  }
+  return null;
+}
+
+/**
+ * Gemini 네이티브 box_2d(0~1000) + 공통 보기(sharedContexts) + 그래프 플래그(hasGraph) 통합 프롬프트
+ */
+function buildExtractionPrompt(params: {
+  typeLabel: string;
+  pageNumber: number;
+  blueprint?: WorkbookBlueprint;
+  forcedLayout?: ColumnLayout;
+  prevColumnLayout?: ColumnLayout;
+  extraHints?: string;
+  startNumber?: string;
+}): string {
+  const { typeLabel, pageNumber, blueprint, forcedLayout, prevColumnLayout, extraHints, startNumber } = params;
+
   let prompt = `
 이 이미지는 ${typeLabel}의 ${pageNumber}페이지입니다.
-이 페이지에 있는 '모든 문제 번호'와 '해당 문제의 전체 영역(bbox)'을 찾아주세요.
+이 페이지의 모든 '개별 문제'와 '여러 문제가 함께 공유하는 공통 보기/지문/지시문'을 찾아 정확한 좌표(box_2d)를 추출하세요.
 
-[강제 레이아웃 제한 - 최우선]
-이 페이지는 ${layout.columns.length}단 구조입니다.
-각 단의 경계는 다음과 같이 엄격하게 정해져 있습니다:
+[좌표 형식 규칙 - 매우 중요]
+- 모든 좌표는 반드시 [ymin, xmin, ymax, xmax] 순서의 **0~1000 정수 배열**("box_2d")로 반환하세요.
+  (예: 좌상단 문제 -> [120, 45, 310, 480]. 절대로 0~1 소수점이나 width/height로 혼동하지 마세요!)
+- ymin < ymax, xmin < xmax 를 반드시 지키세요.
+
+[다단 레이아웃 및 잘림 방지 규칙 - 최우선]
+1. 각 문제의 box_2d는 자신이 속한 단(column) 내에서만 설정하며, 중앙 수직 구분선(점선/실선)이나 옆 단을 침범하지 마세요.
+2. box_2d는 '문제 번호'부터 해당 문제의 마지막 글자·분수·선택지(①~⑤)·그림·그래프·표까지 **단 1글자도 잘리지 않게** 넉넉히 포함하세요.
+3. 특히 위쪽(문제 번호·지수·분자)과 아래쪽(마지막 선택지 ④·⑤·분모)이 잘리지 않도록 여유를 두고 잡으세요.
+4. 서로 다른 두 문제의 box_2d가 겹치면 안 됩니다. 같은 단 내에서는 위에서 아래로 문제 번호 순서대로 배치되어야 합니다.
+5. 문제 번호가 없는 '개념 정리', '유형 설명', '공식 요약', '페이지 번호', '상단 단원명'은 추출하지 마세요.
+
+[공통 보기 / 공통 지문 / 공통 지시문(sharedContexts) 추출 규칙 - 핵심]
+1. "[12~14] 다음 글을 읽고 물음에 답하시오", "[0001~0008] 다음 수의 제곱근을 구하시오", "다음 그림(표)을 보고 5번, 6번에 답하시오"처럼 **2개 이상의 연속된 문제가 공통으로 참조하는 지시문·<보기>·지문·공통 그래프 영역**이 있다면 반드시 "sharedContexts" 배열로 별도 추출하세요!
+2. 각 공통 보기에는 고유 id("ctx_1", "ctx_2"...), 표시 라벨(label), 적용 대상 문제 번호 배열(targetNumbers), 그리고 공통 보기 자체의 box_2d를 기록하세요.
+3. 해당 공통 보기를 참조하는 각 문제 객체에도 "sharedContextId": "ctx_1"을 반드시 연결하세요.
+4. 주의: "[0110~0113]" 같은 묶음 문제를 하나로 통째로 추출하지 말고, **공통 지시문은 sharedContexts로, 0110/0111/0112/0113은 각각 개별 questions 항목으로 분리** 추출하세요!
+
+[그래프·도형·표 감지 규칙]
+- 문제 안에 좌표평면, 함수 그래프, 기하 도형, 표, 다이어그램이 포함되어 있으면 해당 문제에 "hasGraph": true 를 표시하세요.
+
+[문제 번호 규칙]
+- 화면에 보이는 순수 문제 번호만 기재하세요 ('번' 제거, 예: "0001", "A01", "04-1"). 페이지 번호(P011_)는 코드에서 자동으로 붙이므로 넣지 마세요.
 `;
-  
-  for (let i = 0; i < layout.columns.length; i++) {
-    const col = layout.columns[i];
-    prompt += `- ${i + 1}단: x 시작=${col.left.toFixed(3)}, x 끝=${col.right.toFixed(3)}\n`;
+
+  if (blueprint) {
+    prompt += `\n[교재 상위 구조(Blueprint) 가이드]\n`;
+    prompt += `- 기본 단 구조: ${blueprint.columnCount}단`;
+    if (blueprint.columns.length > 0) {
+      prompt += ` (${blueprint.columns.map((c, idx) => `${idx + 1}단 xmin=${Math.round(c.left * 1000)}~xmax=${Math.round(c.right * 1000)}`).join(', ')})`;
+    }
+    prompt += `\n`;
+    if (blueprint.dividerX) {
+      prompt += `- 중앙 구분선 위치: x≈${Math.round(blueprint.dividerX * 1000)} (구분선 침범 금지)\n`;
+    }
+    if (blueprint.hasFourColumnSection) {
+      prompt += `- 이 교재에는 2단 내부가 다시 2소열(총 4열)로 나뉜 A단계 기초연산 페이지가 존재합니다. 4열 페이지라면 각 소열 문제를 정확히 분리하고 상단 공통 지시문을 sharedContexts로 추출하세요.\n`;
+    }
+    if (blueprint.numberingExamples && blueprint.numberingExamples.length > 0) {
+      prompt += `- 문제 번호 예시: ${blueprint.numberingExamples.join(', ')}\n`;
+    }
+    if (blueprint.excludeHints && blueprint.excludeHints.length > 0) {
+      prompt += `- 제외 영역: ${blueprint.excludeHints.join(', ')}\n`;
+    }
   }
 
-  prompt += `
-반드시 위의 경계 안에서만 해당 단의 문제를 찾고, bbox의 x좌표와 width가 다른 단을 침범하지 않도록 설정하세요.
-
-[영역(bbox) 추출 핵심 규칙]
-1. bbox는 '문제 번호'부터 시작하여, 해당 문제에 속하는 '텍스트', '보기', '그림', '그래프'를 모두 포함하는 박스여야 합니다.
-2. 만약 문제에 그림/도형이 포함되어 있다면 그 그림까지 반드시 bbox에 포함시키세요. 그림이 문제 번호 옆이나 아래에 있을 수 있습니다.
-3. [중요] bbox의 아래쪽 경계(height)는 해당 문제의 마지막 텍스트나 도형이 끝나는 지점에 맞춰 다음 문제 전까지의 불필요한 빈 공간은 최소화하세요.
-4. [매우 중요] bbox의 가로 폭(width)은 절대 마지막 줄의 길이에 맞추어 좁게 줄이면 안 됩니다. 문제 내용 중 가장 가로로 긴 텍스트나 그림을 기준으로 하되, 자신이 속한 단의 x 끝(right)을 넘지 않게 설정하세요.
-5. bbox의 x 좌표(왼쪽 경계)는 문제 번호가 왼쪽에서 잘리지 않도록 1~2% 정도 여유를 두고 시작하세요. 좌측 단의 문제 번호 시작 x좌표가 너무 커지면 안 됩니다.
-
-[빈 공간 및 오인식 방지 규칙]
-1. bbox 안에 반드시 '문제 번호'가 명확하게 보여야 합니다.
-2. 문제 번호가 없는 '유형 설명', '개념 정리', '공식', '페이지 번호', '장식' 등은 절대 추출하지 마세요.
-
-[문제 번호 추출 규칙]
-1. 문제 번호는 보통 문단의 맨 왼쪽(좌상단)에 위치합니다. 
-2. 문제 번호 뒤에 '번'이라는 글자가 있다면 제거해주세요. (예: "0001번" -> "0001")
-3. 단순한 숫자가 아닐 수 있습니다 (예: "1-01").
-`;
+  const activeLayout = forcedLayout || prevColumnLayout;
+  if (activeLayout && activeLayout.columns.length > 0) {
+    prompt += `\n[${forcedLayout ? '확정된 페이지 단 경계' : `이전 페이지(p.${activeLayout.pageNumber}) 참조 단 경계`}]\n`;
+    for (let i = 0; i < activeLayout.columns.length; i++) {
+      const col = activeLayout.columns[i];
+      prompt += `- ${i + 1}단: xmin≈${Math.round(col.left * 1000)}, xmax≈${Math.round(col.right * 1000)}\n`;
+    }
+  }
 
   if (startNumber) {
-    prompt += `\n[힌트] 이 페이지의 첫 문제 번호는 '${startNumber}' 주변일 가능성이 높습니다. (또는 이전 페이지 마지막 문제 다음 번호)\n`;
+    prompt += `\n[힌트] 기준 문제 번호 형식은 "${startNumber}" 입니다.\n`;
   }
-
-  prompt += `
-결과는 아래 JSON 형식에 맞춰 반환해 주세요:
-{
-  "questions": [
-    {
-      "number": "0001",
-      "bbox": { "x": 0.05, "y": 0.1, "width": 0.40, "height": 0.15 }
-    }
-  ]
-}
-마크다운 태그 없이 순수 JSON 텍스트만 출력해 주세요.
-`;
 
   if (extraHints) {
     prompt += `\n${extraHints}\n`;
   }
 
+  prompt += `
+반드시 마크다운(\`\`\`) 없이 아래 순수 JSON 형식으로만 반환하세요:
+{
+  "sharedContexts": [
+    {
+      "id": "ctx_1",
+      "label": "[0012~0014] 공통 보기",
+      "targetNumbers": ["0012", "0013", "0014"],
+      "box_2d": [100, 45, 230, 485]
+    }
+  ],
+  "questions": [
+    {
+      "number": "0012",
+      "hasGraph": true,
+      "sharedContextId": "ctx_1",
+      "box_2d": [240, 45, 420, 485]
+    }
+  ]
+}
+(공통 보기가 없는 페이지라면 "sharedContexts": [] 로 반환하세요.)
+`;
+
   return prompt;
 }
 
+interface ParsedSharedContext {
+  id: string;
+  label: string;
+  targetNumbers: string[];
+  bbox: { x: number; y: number; width: number; height: number };
+}
+
+interface ParsedPageExtraction {
+  sharedContexts: ParsedSharedContext[];
+  questions: NormalizedQuestionItem[];
+}
+
 /**
- * AI 응답에서 문제 목록 파싱
+ * AI 응답 JSON 파싱 (box_2d 0~1000 및 레거시 bbox 모두 호환)
  */
-function parseAiResponse(responseText: string): Array<{ number: string; bbox: { x: number; y: number; width: number; height: number } }> {
+function parseAiExtractionResponse(responseText: string): ParsedPageExtraction {
   let cleanText = (responseText || '').replace(/```json/gi, '').replace(/```/g, '').trim();
-  
   const jsonMatch = cleanText.match(/\{[\s\S]*\}/);
   if (jsonMatch) {
     cleanText = jsonMatch[0];
   }
-  
+
   const parsed = JSON.parse(cleanText);
-  
-  if (parsed.questions && Array.isArray(parsed.questions)) {
-    return parsed.questions;
+  const sharedContexts: ParsedSharedContext[] = [];
+  const questions: NormalizedQuestionItem[] = [];
+
+  if (Array.isArray(parsed.sharedContexts)) {
+    for (let i = 0; i < parsed.sharedContexts.length; i++) {
+      const sc = parsed.sharedContexts[i];
+      const bbox = parseRawBbox(sc);
+      if (!bbox) continue;
+      sharedContexts.push({
+        id: String(sc.id || `ctx_${i + 1}`),
+        label: String(sc.label || '공통 보기'),
+        targetNumbers: Array.isArray(sc.targetNumbers)
+          ? sc.targetNumbers.map((n: any) => normalizeCoreNumber(String(n)))
+          : [],
+        bbox: { x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height },
+      });
+    }
   }
-  return [];
+
+  if (Array.isArray(parsed.questions)) {
+    for (const q of parsed.questions) {
+      if (!q?.number) continue;
+      const bbox = parseRawBbox(q);
+      if (!bbox) continue;
+      questions.push({
+        number: String(q.number),
+        bbox: { x: bbox.x, y: bbox.y, width: bbox.width, height: bbox.height },
+        hasGraph: Boolean(q.hasGraph),
+        sharedContextId: q.sharedContextId ? String(q.sharedContextId) : undefined,
+        wasYmaxCorrected: bbox.wasYmaxCorrected,
+      });
+    }
+  }
+
+  return { sharedContexts, questions };
 }
 
 /**
- * 단일 페이지를 AI로 분석하여 문제 목록을 추출하고 이미지를 crop하여 저장
- * 
- * 핵심: 같은 단(column)의 문제들은 동일 너비로 crop하여 텍스트 크기를 통일
+ * 단일 페이지 AI 분석 + 기하학 검증 + 잉크 경계 확장 크롭 + 공통 보기 매핑
  */
-async function analyzeAndCropPage(
-  ai: GoogleGenAI,
-  pageImgPath: string,
-  pageCounter: number,
-  pageWidth: number,
-  pageHeight: number,
-  workbookId: string,
-  typeLabel: string,
-  extraHints?: string,
-  startNumber?: string,
-  prevColumnLayout?: ColumnLayout,
-  useProLayout: boolean = false,
-  forceProFullAnalysis: boolean = false
-): Promise<{ questions: Question[]; columnLayout: ColumnLayout | null }> {
+async function analyzeAndCropPage(params: {
+  ai: GoogleGenAI;
+  settings: AppSettings;
+  pageImgPath: string;
+  pageCounter: number;
+  pageWidth: number;
+  pageHeight: number;
+  workbookId: string;
+  typeLabel: string;
+  blueprint?: WorkbookBlueprint;
+  extraHints?: string;
+  startNumber?: string;
+  prevColumnLayout?: ColumnLayout;
+  prevSharedContexts?: Array<{ groupId: string; label: string; imagePath: string; targetNumbers: string[] }>;
+  forceDeepAnalysis?: boolean;
+}): Promise<{
+  questions: Question[];
+  columnLayout: ColumnLayout | null;
+  exportedSharedContexts: Array<{ groupId: string; label: string; imagePath: string; targetNumbers: string[] }>;
+}> {
+  const {
+    ai,
+    settings,
+    pageImgPath,
+    pageCounter,
+    pageWidth,
+    pageHeight,
+    workbookId,
+    typeLabel,
+    blueprint,
+    extraHints,
+    startNumber,
+    prevColumnLayout,
+    prevSharedContexts,
+    forceDeepAnalysis = false,
+  } = params;
+
   const sharp = await getSharp();
-  const base64Img = fs.readFileSync(pageImgPath).toString('base64');
-  
-  let targetAiCall = callGemini;
-  let prompt = '';
-  let layoutToUse = prevColumnLayout;
-  
-  if (forceProFullAnalysis) {
-    // 3단계: 이상치 감지로 인한 Pro 전체 재분석 (Pro가 레이아웃 + 추출 모두 수행)
-    targetAiCall = callGeminiPro;
-    prompt = buildPrompt(typeLabel, pageCounter, "[Pro 폴백 모드] 각 단의 레이아웃을 정확하게 파악하고, 단의 범위를 벗어나지 않도록 각별히 주의하여 문제를 추출하세요.", startNumber, prevColumnLayout);
-    console.log(`[Pro Fallback] p.${pageCounter} - Pro 모델로 전체 재분석 실행`);
-  } else if (useProLayout) {
-    // 1단계: Pro 레이아웃 분석
-    const proLayout = await analyzePageLayout(ai, pageImgPath, pageCounter, typeLabel);
-    if (proLayout && proLayout.columns.length > 0) {
-      layoutToUse = proLayout;
-      // 2단계: 확정된 레이아웃 기반 Flash 프롬프트
-      prompt = buildPromptWithLayout(typeLabel, pageCounter, layoutToUse, extraHints, startNumber);
-      console.log(`[Flash Extract] p.${pageCounter} - Pro 레이아웃(${proLayout.columns.length}단) 기반 문제 추출`);
-    } else {
-      // Pro 실패 시 기존 방식 폴백
-      prompt = buildPrompt(typeLabel, pageCounter, extraHints, startNumber, prevColumnLayout);
-      console.warn(`[Pro Layout Fail] p.${pageCounter} - 기존 방식으로 폴백`);
+  const useProLayout = Boolean(settings.useProLayout);
+  const autoDeepFallback = settings.autoDeepFallback !== false;
+
+  // 페이지 그레이스케일 버퍼 1회 로드 (중앙 구분선 탐지 + 잉크 경계 자동 확장 공용)
+  const grey = await loadPageGreyscale(pageImgPath);
+  const detectedDividerX = detectVerticalDividerX(grey) ?? blueprint?.dividerX ?? null;
+
+  // AI 전송용 경량 이미지 생성 (크롭은 원본 초고해상도 PNG 사용)
+  const aiImage = await buildAiInputImage(pageImgPath);
+
+  let forcedLayout: ColumnLayout | undefined;
+  let useDeepModel = forceDeepAnalysis;
+
+  if (!useDeepModel && useProLayout) {
+    const deepLayout = await analyzePageLayout(ai, pageImgPath, pageCounter, typeLabel, settings);
+    if (deepLayout && deepLayout.columns.length > 0) {
+      forcedLayout = deepLayout;
     }
-  } else {
-    // 기존 로직 (Flash 단독)
-    prompt = buildPrompt(typeLabel, pageCounter, extraHints, startNumber, prevColumnLayout);
   }
 
-  const response = await targetAiCall(ai, [
+  const prompt = buildExtractionPrompt({
+    typeLabel,
+    pageNumber: pageCounter,
+    blueprint,
+    forcedLayout,
+    prevColumnLayout,
+    extraHints,
+    startNumber,
+  });
+
+  const aiContents = [
     {
       role: 'user',
-      parts: [
-        { inlineData: { mimeType: 'image/png', data: base64Img } },
-        { text: prompt }
-      ],
+      parts: [{ inlineData: aiImage }, { text: prompt }],
     },
-  ]);
+  ];
 
-  const rawQuestions = parseAiResponse(response.text || '');
-  
-  // [핵심 개선] 같은 단의 문제들을 동일 너비로 정규화 + 이전 페이지/Pro 기반 이상치 보정
-  // 리사이즈 없이 원본 DPI를 유지하면서, 같은 단 내 crop 너비만 통일
-  let { normalized: normalizedQuestions, columnLayout, hasOutlier } = normalizeColumnWidths(rawQuestions, layoutToUse);
-  columnLayout.pageNumber = pageCounter;
+  const aiRes = useDeepModel
+    ? await callGeminiDeep(ai, aiContents, settings.deepModel)
+    : await callGeminiGeneral(ai, aiContents, settings.generalModel);
 
-  // useProLayout 모드에서 Flash로 분석했는데 이상치가 감지되었다면 Pro로 해당 페이지 전체 재분석 (재귀 호출)
-  if (useProLayout && !forceProFullAnalysis && hasOutlier) {
-    console.warn(`[Outlier Trigger] p.${pageCounter} Flash 분석 중 이상치 감지됨. Pro 폴백 재분석 시작`);
-    return analyzeAndCropPage(ai, pageImgPath, pageCounter, pageWidth, pageHeight, workbookId, typeLabel, extraHints, startNumber, prevColumnLayout, true, true);
-  }
-  
-  const pageQuestions: Question[] = [];
+  const extracted = parseAiExtractionResponse(aiRes.text);
 
-  for (const aq of normalizedQuestions) {
-    // 문제 번호 정규화 (4자리 패딩 및 '번' 제거)
-    let normalizedNumber = String(aq.number).replace(/번$/g, '').trim();
-    
-    // AI가 이미 P012_ 같은 페이지 번호를 붙여준 경우, 중복 방지를 위해 일단 제거
-    const pagePrefix = `P${String(pageCounter).padStart(3, '0')}_`;
-    normalizedNumber = normalizedNumber.replace(/^P\d{3}_/, '');
-
-    if (/^\d+$/.test(normalizedNumber)) {
-      normalizedNumber = normalizedNumber.padStart(4, '0');
-    }
-
-    // DB 고유성 및 탐색기 정렬을 위해 최종 번호에 현재 페이지 번호를 한 번만 붙임
-    normalizedNumber = `${pagePrefix}${normalizedNumber}`;
-
-    // 정규화된 bbox를 픽셀 좌표로 변환
-    const left = Math.max(0, Math.floor(aq.bbox.x * pageWidth));
-    const top = Math.max(0, Math.floor(aq.bbox.y * pageHeight));
-    const width = Math.min(Math.floor(aq.bbox.width * pageWidth), pageWidth - left);
-    const height = Math.min(Math.floor(aq.bbox.height * pageHeight), pageHeight - top);
-
-    if (width <= 0 || height <= 0) continue;
-
-    // 이미 normalizedNumber에 페이지 번호가 있으므로 그대로 사용
-    const fileBaseName = normalizedNumber;
-    const outputPath = getQuestionImagePath(workbookId, fileBaseName);
-
-    // crop만 수행 (리사이즈 없음) → 원본 DPI 보존
-    // 같은 단의 문제들은 normalizeColumnWidths에서 동일 너비로 맞춰졌으므로
-    // crop 결과 이미지의 너비가 동일 → 오답노트에서 fit할 때 텍스트 크기 일치
-    await sharp(pageImgPath)
-      .extract({ left, top, width, height })
-      .png()
-      .toFile(outputPath);
-
-    // [핵심 개선] 빈 이미지 감지 → AI가 잘못된 좌표를 반환한 경우 자동 제거
-    const blank = await isBlankImage(outputPath);
-    if (blank) {
-      console.warn(`[BlankFilter] 문제 ${normalizedNumber} (p.${pageCounter}): 빈 이미지 감지 → 제거`);
-      if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
-      continue;
-    }
-
-    pageQuestions.push({
-      id: `${workbookId}_q${normalizedNumber}`,
-      workbookId,
-      number: normalizedNumber,
-      page: pageCounter,
-      type: '미분류',
-      imagePath: outputPath,
-      bbox: aq.bbox
+  // 공통 보기가 발견되었는데 일반 모델로만 추출했다면, 심층 모델(Gemini 4 Neon)로 1회 정밀 재검증 승격
+  if (!useDeepModel && autoDeepFallback && extracted.sharedContexts.length > 0) {
+    console.log(
+      `[Deep Upgrade] p.${pageCounter} 공통 보기 ${extracted.sharedContexts.length}건 감지 → 심층 모델(${settings.deepModel || 'gemini-4-neon'}) 정밀 추출`
+    );
+    return analyzeAndCropPage({
+      ...params,
+      extraHints:
+        (extraHints ? `${extraHints}\n` : '') +
+        '[심층 공통보기 모드] 이 페이지에는 여러 문제가 공유하는 공통 보기/지시문이 있습니다. 공통 보기 영역(sharedContexts)과 각 개별 문제 영역이 겹치거나 잘리지 않도록 정밀하게 분리하고 targetNumbers와 sharedContextId를 정확히 매핑하세요.',
+      forceDeepAnalysis: true,
     });
   }
 
-  return { questions: pageQuestions, columnLayout: pageQuestions.length > 0 ? columnLayout : null };
+  // 단 너비 정규화 + 소수점 10배 오타 차단 + 중앙 구분선 회피
+  const normRes = normalizeColumnWidths(
+    extracted.questions,
+    forcedLayout || prevColumnLayout,
+    detectedDividerX
+  );
+  normRes.columnLayout.pageNumber = pageCounter;
+
+  // 이상치 종합 검사 (폭 붕괴, 박스 겹침, Y역전, y+h>1.0)
+  const anomalyCheck = detectPageAnomalies(normRes.normalized, blueprint?.columnCount);
+  const allAnomalyReasons = [...normRes.outlierReasons, ...anomalyCheck.reasons];
+
+  // 일반 모델 분석에서 명백한 이상치가 감지되면 심층 모델(Gemini 4 Neon)로 자동 재분석 (1회)
+  if (!useDeepModel && autoDeepFallback && (normRes.hasOutlier || anomalyCheck.hasAnomaly)) {
+    console.warn(
+      `[Auto Deep Fallback] p.${pageCounter} 이상치 감지(${allAnomalyReasons.slice(0, 3).join('; ')}) → 심층 모델 재분석`
+    );
+    return analyzeAndCropPage({
+      ...params,
+      extraHints:
+        (extraHints ? `${extraHints}\n` : '') +
+        `[심층 재분석 지시] 직전 추출에서 다음 오류가 감지되었습니다: ${allAnomalyReasons.slice(0, 4).join(', ')}. 각 단 경계와 문제별 위아래 좌표를 다시 정확히 측정하고, 서로 다른 문제가 겹치거나 잘리지 않게 추출하세요.`,
+      forceDeepAnalysis: true,
+    });
+  }
+
+  const pagePrefix = `P${String(pageCounter).padStart(3, '0')}_`;
+  const imgDir = getQuestionsImageDir(workbookId);
+
+  // 1) 공통 보기(sharedContexts) 고해상도 크롭 및 저장
+  const sharedContextMap = new Map<string, { groupId: string; label: string; imagePath: string; targetNumbers: string[] }>();
+  const exportedSharedContexts: Array<{ groupId: string; label: string; imagePath: string; targetNumbers: string[] }> = [];
+
+  for (let idx = 0; idx < extracted.sharedContexts.length; idx++) {
+    const sc = extracted.sharedContexts[idx];
+    const groupId = `${pagePrefix}G${idx + 1}`;
+    const ctxFilePath = path.join(imgDir, `${pagePrefix}shared_${idx + 1}.png`);
+
+    const rawPixelBox = {
+      left: Math.floor(sc.bbox.x * pageWidth),
+      top: Math.floor(sc.bbox.y * pageHeight),
+      width: Math.floor(sc.bbox.width * pageWidth),
+      height: Math.floor(sc.bbox.height * pageHeight),
+    };
+    const expandedCtx = expandPixelBoxToWhitespace(grey, rawPixelBox, {
+      minX: 0,
+      maxX: pageWidth,
+      minY: 0,
+      maxY: pageHeight,
+    });
+
+    if (expandedCtx.width <= 10 || expandedCtx.height <= 10) continue;
+
+    await sharp(pageImgPath)
+      .extract(expandedCtx)
+      .sharpen({ sigma: 0.8, m1: 1.0, m2: 0.5 })
+      .png({ compressionLevel: 6, adaptiveFiltering: true })
+      .toFile(ctxFilePath);
+
+    if (await isBlankImage(ctxFilePath)) {
+      if (fs.existsSync(ctxFilePath)) fs.unlinkSync(ctxFilePath);
+      continue;
+    }
+
+    const entry = {
+      groupId,
+      label: sc.label,
+      imagePath: ctxFilePath,
+      targetNumbers: sc.targetNumbers,
+    };
+    sharedContextMap.set(sc.id, entry);
+    exportedSharedContexts.push(entry);
+  }
+
+  // 2) 개별 문제 크롭 (같은 단 인접 문제 & 중앙 구분선을 bounds로 잡아 잉크 경계 확장 시 침범 차단)
+  const pageQuestions: Question[] = [];
+  const dividerPx = detectedDividerX ? Math.floor(detectedDividerX * pageWidth) : null;
+
+  // 같은 단 문제들을 y순으로 정렬해 위/아래 하드 경계 계산
+  const byColKey = new Map<string, NormalizedQuestionItem[]>();
+  for (const q of normRes.normalized) {
+    const key = q.bbox.x.toFixed(3);
+    if (!byColKey.has(key)) byColKey.set(key, []);
+    byColKey.get(key)!.push(q);
+  }
+  for (const list of byColKey.values()) {
+    list.sort((a, b) => a.bbox.y - b.bbox.y);
+  }
+
+  for (const colList of byColKey.values()) {
+    for (let idx = 0; idx < colList.length; idx++) {
+      const aq = colList[idx];
+      const coreNum = normalizeCoreNumber(aq.number);
+      // 이중 접두사(P020_P020_04) 방지를 위해 항상 coreNum에 페이지 접두사를 1회만 부착
+      const normalizedNumber = `${pagePrefix}${coreNum}`;
+
+      const rawLeft = Math.floor(aq.bbox.x * pageWidth);
+      const rawTop = Math.floor(aq.bbox.y * pageHeight);
+      const rawWidth = Math.floor(aq.bbox.width * pageWidth);
+      const rawHeight = Math.floor(aq.bbox.height * pageHeight);
+      if (rawWidth <= 5 || rawHeight <= 5) continue;
+
+      // 상하 하드 경계: 위/아래 인접 문제 중간 지점까지로 제한
+      const prevQ = idx > 0 ? colList[idx - 1] : null;
+      const nextQ = idx < colList.length - 1 ? colList[idx + 1] : null;
+      const prevBottomPx = prevQ ? Math.floor((prevQ.bbox.y + prevQ.bbox.height) * pageHeight) : 0;
+      const nextTopPx = nextQ ? Math.floor(nextQ.bbox.y * pageHeight) : pageHeight;
+
+      const minY = prevQ ? Math.min(rawTop, Math.floor((prevBottomPx + rawTop) / 2)) : 0;
+      const maxY = nextQ ? Math.max(rawTop + rawHeight, Math.floor((rawTop + rawHeight + nextTopPx) / 2)) : pageHeight;
+
+      // 좌우 하드 경계: 중앙 구분선 침범 방지
+      let minX = Math.max(0, rawLeft - Math.floor(pageWidth * 0.015));
+      let maxX = Math.min(pageWidth, rawLeft + rawWidth + Math.floor(pageWidth * 0.015));
+      if (dividerPx !== null && normRes.columnLayout.columns.length === 2) {
+        const centerX = rawLeft + rawWidth / 2;
+        if (centerX < dividerPx) {
+          maxX = Math.min(maxX, dividerPx - 6);
+        } else {
+          minX = Math.max(minX, dividerPx + 6);
+        }
+      }
+
+      // [핵심] 픽셀 잉크 경계 감지 자동 확장으로 상·하·좌·우 잘림 원천 차단
+      const finalBox = expandPixelBoxToWhitespace(
+        grey,
+        { left: rawLeft, top: rawTop, width: rawWidth, height: rawHeight },
+        { minX, maxX: Math.max(minX + 10, maxX), minY, maxY: Math.max(minY + 10, maxY) }
+      );
+
+      if (finalBox.width <= 10 || finalBox.height <= 10) continue;
+
+      const outputPath = getQuestionImagePath(workbookId, normalizedNumber);
+
+      // 초고해상도 원본에서 크롭 + 비손실 선명화(.sharpen) 적용 → 화질 흐림 해결
+      await sharp(pageImgPath)
+        .extract(finalBox)
+        .sharpen({ sigma: 0.8, m1: 1.0, m2: 0.5 })
+        .png({ compressionLevel: 6, adaptiveFiltering: true })
+        .toFile(outputPath);
+
+      if (await isBlankImage(outputPath)) {
+        console.warn(`[BlankFilter] 문제 ${normalizedNumber} (p.${pageCounter}): 빈 이미지 감지 → 제거`);
+        if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
+        continue;
+      }
+
+      // 공통 보기 매칭: (1) sharedContextId 직접 매칭 → (2) 현재 페이지 targetNumbers 매칭 → (3) 직전 페이지 세트 연속 매칭
+      let matchedShared = aq.sharedContextId ? sharedContextMap.get(aq.sharedContextId) : undefined;
+      if (!matchedShared) {
+        matchedShared = exportedSharedContexts.find(sc => sc.targetNumbers.includes(coreNum));
+      }
+      if (!matchedShared && prevSharedContexts && prevSharedContexts.length > 0) {
+        matchedShared = prevSharedContexts.find(sc => sc.targetNumbers.includes(coreNum));
+      }
+
+      pageQuestions.push({
+        id: `${workbookId}_q${normalizedNumber}`,
+        workbookId,
+        number: normalizedNumber,
+        page: pageCounter,
+        type: '미분류',
+        imagePath: outputPath,
+        bbox: {
+          x: finalBox.left / pageWidth,
+          y: finalBox.top / pageHeight,
+          width: finalBox.width / pageWidth,
+          height: finalBox.height / pageHeight,
+        },
+        hasGraph: Boolean(aq.hasGraph) || finalBox.height / Math.max(1, finalBox.width) > 0.72,
+        sharedContextImagePath: matchedShared?.imagePath,
+        sharedGroupId: matchedShared?.groupId,
+        sharedContextLabel: matchedShared?.label,
+      });
+    }
+  }
+
+  return {
+    questions: pageQuestions,
+    columnLayout: pageQuestions.length > 0 ? normRes.columnLayout : null,
+    exportedSharedContexts,
+  };
 }
 
 /**
- * 빠른정답(텍스트 전용) 페이지 분석 함수
+ * 빠른정답(텍스트 전용) 페이지 분석 함수 (항상 심층 모델 Gemini 4 Neon 사용)
  */
 async function analyzeQuickAnswerPage(
   ai: GoogleGenAI,
+  settings: AppSettings,
   pageImgPath: string,
   pageCounter: number,
   workbookId: string,
   startNumber?: string
 ): Promise<{ questions: Question[] }> {
-  const base64Img = fs.readFileSync(pageImgPath).toString('base64');
-  
+  const aiImage = await buildAiInputImage(pageImgPath);
+
   let prompt = `
 이 이미지는 교사용 "빠른 정답" (단답형/객관식 정답만 빽빽하게 나열된 표 또는 목록 형태) 페이지입니다.
-당신의 임무는 이 이미지에 있는 모든 문제 번호와 그에 해당하는 정답 텍스트를 하나도 빠짐없이 순서대로 추출하는 것입니다.
+이 이미지에 있는 모든 문제 번호와 그에 해당하는 정답 텍스트를 하나도 빠짐없이 순서대로 추출하세요.
 
 [추출 핵심 규칙]
-1. 이미지에 다단(column)이 있다면, 반드시 왼쪽 단부터 오른쪽 단 순서로 위에서 아래로 읽어나가세요.
+1. 다단(column)이 있다면 왼쪽 단부터 오른쪽 단 순서로 위에서 아래로 읽으세요.
 2. 문제 번호 뒤에 '번'이 있다면 제거하세요 (예: "0112번" -> "0112").
-3. 정답 텍스트는 보기 번호(예: "③", "②") 또는 주관식 텍스트(예: "240", "해설참조", "11") 형태입니다.
-4. 좌표(bbox)는 필요하지 않습니다.
+3. 정답 텍스트는 보기 번호(예: "③", "②") 또는 주관식 텍스트(예: "240", "해설참조") 형태입니다.
+4. 좌표는 필요하지 않습니다.
 
-결과는 반드시 아래 JSON 형식에 맞춰 반환해 주세요:
+반드시 마크다운 태그 없이 순수 JSON만 반환하세요:
 {
   "questions": [
     { "number": "0112", "answer": "②" },
     { "number": "0113", "answer": "③" }
   ]
 }
-마크다운 태그 없이 순수 JSON 텍스트만 출력해 주세요.
 `;
 
   if (startNumber) {
     prompt += `\n[힌트] 이 페이지의 첫 문제 번호는 '${startNumber}' 주변일 가능성이 높습니다.\n`;
   }
 
-  // 빠른정답은 밀집도가 높으므로 항상 Pro 모델 사용
-  const response = await callGeminiPro(ai, [
-    prompt,
-    { inlineData: { data: base64Img, mimeType: 'image/png' } }
-  ]);
-
-  const responseText = response.text || '';
-  let cleanText = responseText.replace(/```json/gi, '').replace(/```/g, '').trim();
+  const res = await callGeminiDeep(ai, [prompt, { inlineData: aiImage }], settings.deepModel);
+  let cleanText = res.text.replace(/```json/gi, '').replace(/```/g, '').trim();
   const jsonMatch = cleanText.match(/\{[\s\S]*\}/);
   if (jsonMatch) cleanText = jsonMatch[0];
-  
+
   let parsed: any;
   try {
     parsed = JSON.parse(cleanText);
@@ -750,7 +791,7 @@ async function analyzeQuickAnswerPage(
   }
 
   const pageQuestions: Question[] = [];
-  if (parsed.questions && Array.isArray(parsed.questions)) {
+  if (Array.isArray(parsed.questions)) {
     for (const aq of parsed.questions) {
       if (!aq.number || !aq.answer) continue;
       pageQuestions.push({
@@ -759,10 +800,10 @@ async function analyzeQuickAnswerPage(
         number: String(aq.number),
         page: pageCounter,
         type: '미분류',
-        imagePath: '', // 빠른정답은 크롭 이미지가 없음
+        imagePath: '',
         answerText: String(aq.answer),
         textContent: String(aq.answer),
-        bbox: { x: 0, y: 0, width: 0, height: 0 } // 사용하지 않음
+        bbox: { x: 0, y: 0, width: 0, height: 0 },
       });
     }
   }
@@ -770,14 +811,8 @@ async function analyzeQuickAnswerPage(
   return { questions: pageQuestions };
 }
 
-
 /**
- * PDF 사전 등록 (순차적 이미지 추출 및 크롭) - 개선 버전
- * 
- * 처리 흐름:
- * 1. 페이지별 AI 분석 → 단(column) 너비 정규화 → crop → 빈 이미지 필터링
- * 2. 전체 완료 후 문제 번호 연속성 검사
- * 3. 누락 구간이 있으면 해당 페이지만 강화 프롬프트로 재분석 (1회 제한)
+ * PDF 사전 등록 (Stage 0 Blueprint → Phase 1 고속 추출 & 심층 보정 → Phase 2 누락 복구)
  */
 export async function createPdfIndex(
   pdfPath: string,
@@ -791,42 +826,41 @@ export async function createPdfIndex(
 ): Promise<Question[]> {
   const settings = getAppSettings();
   if (!settings.geminiApiKey) throw new Error('API 키가 없습니다.');
-  
-  onProgress('PDF 문서를 분석하여 문제 색인 및 이미지 추출을 준비 중입니다...', 5);
-  
+
+  onProgress('PDF 문서를 고해상도로 준비하고 교재 구조 분석을 시작합니다...', 5);
+
   const ai = new GoogleGenAI({ apiKey: settings.geminiApiKey });
-  const typeLabel = type === 'student' ? '학생용 문제집' : (type === 'teacher_quick' ? '교사용 빠른정답' : '교사용 답안지');
-  
+  const typeLabel =
+    type === 'student' ? '학생용 문제집' : type === 'teacher_quick' ? '교사용 빠른정답' : '교사용 답안지';
+
   const { pdf } = await import('pdf-to-img');
   const sharp = await getSharp();
-  
+
   const tempDir = path.join(getDataDirectory(), 'temp', workbookId);
   if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
 
   let allQuestions: Question[] = [];
   let startPage = 1;
-  
-  // 기존 문제 목록 불러오기 (이어서 분석용)
+
   const existingQuestions = getQuestions(workbookId);
   if (existingQuestions.length > 0) {
     allQuestions = [...existingQuestions];
     const maxPage = Math.max(...existingQuestions.map(q => q.page));
     startPage = maxPage + 1;
-    console.log(`[Resume] 기존 분석 데이터 발견. ${startPage} 페이지부터 이어서 분석을 시작합니다.`);
+    console.log(`[Resume] 기존 분석 데이터 발견. ${startPage}페이지부터 이어서 분석합니다.`);
   }
-  
-  // 페이지별 이미지 경로와 메타데이터 보존 (재분석 시 사용)
+
+  // 기존에 저장된 Blueprint가 있으면 재사용
+  const currentWb = getWorkbooks().find(w => w.id === workbookId);
+  let blueprint: WorkbookBlueprint | undefined = currentWb?.blueprint;
+
   const pageDataMap: Map<number, { imgPath: string; width: number; height: number }> = new Map();
-  
-  // [방어 1단계] 이전 페이지의 단 구조를 추적하여 다음 페이지에 전파
-  // 같은 문제집의 페이지들은 거의 동일한 단 레이아웃을 공유하므로,
-  // 이전 페이지의 성공적인 분석 결과를 다음 페이지에 힌트로 제공
   let prevColumnLayout: ColumnLayout | undefined;
-  
-  // ===== Phase 1: 페이지별 순차 분석 =====
-  // 대용량 PDF 로드 시 메모리 초과 방지를 위해 Buffer 대신 Path 전달 & 해상도 최적화 (scale: 4로 상향하여 낮은 해상도 이슈 해결)
-  const document = await pdf(pdfPath, { scale: 4 });
-  
+  let prevSharedContexts: Array<{ groupId: string; label: string; imagePath: string; targetNumbers: string[] }> = [];
+
+  // 화질 흐림 해결: scale 4.5 (약 324 DPI) 초고해상도 렌더링
+  const document = await pdf(pdfPath, { scale: 4.5 });
+
   let pageCounter = 0;
   const totalPages = document.length || 100;
   let isAborted = false;
@@ -834,23 +868,51 @@ export async function createPdfIndex(
   let currentChunk: Array<{ buffer: Buffer; pageCounter: number }> = [];
 
   const processChunk = async (chunk: Array<{ buffer: Buffer; pageCounter: number }>) => {
-    const promises = chunk.map(async ({ buffer, pageCounter }) => {
+    // Stage 0: Blueprint가 아직 없고 첫 실제 분석 페이지가 들어오면 Gemini 4 Neon으로 1회 교재 구조 파악
+    if (!blueprint && type !== 'teacher_quick' && chunk.length > 0 && (settings.autoDeepFallback !== false || settings.useProLayout)) {
+      const first = chunk[0];
+      const firstImgPath = path.join(tempDir, `page_${first.pageCounter}.png`);
+      if (!fs.existsSync(firstImgPath)) {
+        fs.writeFileSync(firstImgPath, first.buffer);
+      }
+      onProgress(`[0/2] 상위 구조 분석(Blueprint) 수행 중 (p.${first.pageCounter})...`, 8);
+      const bp = await analyzeWorkbookBlueprint(ai, firstImgPath, first.pageCounter, typeLabel, settings);
+      if (bp) {
+        blueprint = bp;
+        const wb = getWorkbooks().find(w => w.id === workbookId);
+        if (wb) {
+          wb.blueprint = bp;
+          saveWorkbook(wb);
+        }
+      }
+    }
+
+    const promises = chunk.map(async ({ buffer, pageCounter: pNum }) => {
       const token = cancelToken || workbookId;
-      if (activeAnalyses[token]?.abort) return { questions: [] as Question[], columnLayout: null as ColumnLayout | null };
-      
-      const percent = Math.floor((pageCounter / totalPages) * 85);
-      onProgress(`[1/2] PDF ${pageCounter}/${totalPages}페이지 분석 및 이미지 크롭 중...`, percent);
-      
-      const pageImgPath = path.join(tempDir, `page_${pageCounter}.png`);
-      fs.writeFileSync(pageImgPath, buffer);
+      if (activeAnalyses[token]?.abort) {
+        return {
+          questions: [] as Question[],
+          columnLayout: null as ColumnLayout | null,
+          exportedSharedContexts: [] as Array<{ groupId: string; label: string; imagePath: string; targetNumbers: string[] }>,
+        };
+      }
+
+      const percent = Math.floor((pNum / totalPages) * 85);
+      onProgress(`[1/2] PDF ${pNum}/${totalPages}페이지 분석 및 정밀 크롭 중...`, percent);
+
+      const pageImgPath = path.join(tempDir, `page_${pNum}.png`);
+      if (!fs.existsSync(pageImgPath)) {
+        fs.writeFileSync(pageImgPath, buffer);
+      }
       const metadata = await sharp(pageImgPath).metadata();
       const pageWidth = metadata.width || 0;
       const pageHeight = metadata.height || 0;
 
-      pageDataMap.set(pageCounter, { imgPath: pageImgPath, width: pageWidth, height: pageHeight });
+      pageDataMap.set(pNum, { imgPath: pageImgPath, width: pageWidth, height: pageHeight });
 
       let pageQuestions: Question[] = [];
       let pageColumnLayout: ColumnLayout | null = null;
+      let pageSharedContexts: Array<{ groupId: string; label: string; imagePath: string; targetNumbers: string[] }> = [];
       let retryCount = 0;
       const maxRetries = 3;
 
@@ -858,56 +920,73 @@ export async function createPdfIndex(
         if (activeAnalyses[token]?.abort) break;
 
         try {
-          const isProFallback = !!settings.useProLayout && retryCount > 0;
-          
-          const extraHints = retryCount > 0 ? 
-            "[주의] 이전 분석에서 문제를 찾지 못했거나 오류가 발생했습니다. 엄격한 규칙을 완화하여 번호를 최대한 추출해 보세요." 
-            : undefined;
-            
-          let result: any;
+          const isDeepRetry = retryCount > 0 && (settings.autoDeepFallback !== false || !!settings.useProLayout);
+          const extraHints =
+            retryCount > 0
+              ? '[주의] 이전 분석에서 문제를 찾지 못했거나 오류가 발생했습니다. 페이지의 모든 문제 번호를 다시 꼼꼼히 확인해 추출해 주세요.'
+              : undefined;
+
           if (type === 'teacher_quick') {
-            result = await analyzeQuickAnswerPage(ai, pageImgPath, pageCounter, workbookId, startNumber);
+            const res = await analyzeQuickAnswerPage(ai, settings, pageImgPath, pNum, workbookId, startNumber);
+            pageQuestions = res.questions;
           } else {
-            result = await analyzeAndCropPage(
-              ai, pageImgPath, pageCounter, pageWidth, pageHeight, workbookId, typeLabel, extraHints, startNumber, prevColumnLayout, !!settings.useProLayout, isProFallback
-            );
+            const res = await analyzeAndCropPage({
+              ai,
+              settings,
+              pageImgPath,
+              pageCounter: pNum,
+              pageWidth,
+              pageHeight,
+              workbookId,
+              typeLabel,
+              blueprint,
+              extraHints,
+              startNumber,
+              prevColumnLayout,
+              prevSharedContexts,
+              forceDeepAnalysis: isDeepRetry,
+            });
+            pageQuestions = res.questions;
+            pageColumnLayout = res.columnLayout;
+            pageSharedContexts = res.exportedSharedContexts;
           }
-          pageQuestions = result.questions;
-          pageColumnLayout = result.columnLayout || null;
-          
-          if (pageQuestions.length > 0) {
-            break; 
-          } else {
-            console.warn(`[Retry] p.${pageCounter}에서 문제를 찾지 못함. 재시도 중... (${retryCount + 1}/${maxRetries})`);
-          }
+
+          if (pageQuestions.length > 0) break;
+          console.warn(`[Retry] p.${pNum} 문제 미검출. 재시도 중... (${retryCount + 1}/${maxRetries})`);
         } catch (err: any) {
-          console.error(`[Error] p.${pageCounter} 분석 실패. 재시도 중... (${retryCount + 1}/${maxRetries})`, err.message);
+          console.error(`[Error] p.${pNum} 분석 실패. 재시도 중... (${retryCount + 1}/${maxRetries})`, err?.message || err);
         }
-        
+
         retryCount++;
         if (retryCount < maxRetries) {
-          await new Promise(resolve => setTimeout(resolve, 3000));
+          await delay(3000);
         }
       }
 
       if (!activeAnalyses[token]?.abort && pageQuestions.length === 0) {
-        console.error(`[Critical] p.${pageCounter} 분석 3회 재시도 모두 실패 또는 문제 없음으로 판정됨.`);
+        console.warn(`[Notice] p.${pNum} 3회 시도 결과 추출 문항 0개 (표지/개념 페이지 또는 분석 실패)`);
       }
-      return { questions: pageQuestions, columnLayout: pageColumnLayout };
+
+      return {
+        questions: pageQuestions,
+        columnLayout: pageColumnLayout,
+        exportedSharedContexts: pageSharedContexts,
+      };
     });
 
     const results = await Promise.all(promises);
     for (const res of results) {
       allQuestions.push(...res.questions);
+      if (res.exportedSharedContexts.length > 0) {
+        prevSharedContexts = res.exportedSharedContexts;
+      }
     }
-    // [방어 1단계] 마지막 페이지의 단 구조를 다음 chunk에 전파
-    // 같은 문제집이면 단 구조가 거의 동일하므로, 성공한 레이아웃을 계속 참조
+
     const lastResultWithLayout = [...results].reverse().find(r => r.columnLayout !== null);
     if (lastResultWithLayout?.columnLayout) {
       prevColumnLayout = lastResultWithLayout.columnLayout;
-      console.log(`[LayoutPropagation] 단 구조 전파: ${prevColumnLayout!.columns.length}단, 페이지 ${prevColumnLayout!.pageNumber}`);
     }
-    
+
     try {
       const workbooks = getWorkbooks();
       const wb = workbooks.find(w => w.id === workbookId);
@@ -924,19 +1003,18 @@ export async function createPdfIndex(
 
   for await (const pageImageBuffer of document) {
     pageCounter++;
-    
+
     if (pageCounter < startPage || (analyzeStartPage !== undefined && pageCounter < analyzeStartPage)) {
       continue;
     }
-
     if (analyzeEndPage !== undefined && pageCounter > analyzeEndPage) {
-      console.log(`[Limit] 지정된 분석 끝 페이지(${analyzeEndPage})에 도달하여 분석을 종료합니다.`);
+      console.log(`[Limit] 지정된 분석 끝 페이지(${analyzeEndPage})에 도달하여 종료합니다.`);
       break;
     }
-    
+
     const token = cancelToken || workbookId;
     if (activeAnalyses[token]?.abort) {
-      console.log(`[Cancel] 분석 중단 요청 감지됨. (현재 페이지: ${pageCounter})`);
+      console.log(`[Cancel] 분석 중단 요청 감지 (현재 페이지: ${pageCounter})`);
       onProgress('분석이 일시 중지되었습니다.', Math.floor((pageCounter / totalPages) * 85));
       isAborted = true;
       break;
@@ -947,8 +1025,8 @@ export async function createPdfIndex(
     if (currentChunk.length >= chunkLimit) {
       await processChunk(currentChunk);
       currentChunk = [];
-      await delay(1500); // AI Rate Limit 방지를 위한 대기
-      
+      await delay(1200);
+
       if (activeAnalyses[token]?.abort) {
         isAborted = true;
         break;
@@ -958,111 +1036,136 @@ export async function createPdfIndex(
 
   if (currentChunk.length > 0 && !isAborted) {
     await processChunk(currentChunk);
-    await delay(1500);
+    await delay(1200);
   }
-  
-  // 만약 중단되었다면 Phase 2를 건너뛰고 여기까지 저장 후 리턴
+
   if (isAborted) {
     const token = cancelToken || workbookId;
     delete activeAnalyses[token];
     saveQuestions(workbookId, allQuestions);
     return allQuestions;
   }
-  
-  // ===== Phase 2: 문제 번호 연속성 검사 및 누락 구간 재분석 =====
-  const { missing, pages: retryPages } = findMissingNumbers(allQuestions);
-  
-  if (missing.length > 0 && retryPages.length > 0) {
-    console.log(`[Phase2] 누락 감지: ${missing.join(', ')} → 페이지 ${retryPages.join(', ')} 재분석`);
-    onProgress(`[2/2] 누락 문제 ${missing.length}개 감지, ${retryPages.length}페이지 재분석 중...`, 88);
 
-    const existingNumbers = new Set(allQuestions.map(q => q.number));
+  // ===== Phase 2: 누락 번호 연속성 감사 및 Gemini 4 Neon 정밀 복구 =====
+  const { missing, pages: retryPages } = findMissingNumbers(allQuestions);
+
+  if (missing.length > 0 && retryPages.length > 0) {
+    console.log(
+      `[Phase2] 누락 ${missing.length}문항 감지(${missing.slice(0, 10).map(m => m.label).join(', ')}) → ${retryPages.length}페이지 심층 복구`
+    );
+    onProgress(`[2/2] 누락 문제 ${missing.length}개 감지, ${retryPages.length}페이지 심층 복구 중...`, 88);
+
+    // 중복 방지 키: 접두사 + 정수 번호 기준 (P052_0100과 0100의 불일치 버그 해결)
+    const existingKeys = new Set<string>();
+    for (const q of allQuestions) {
+      const p = parseNumberFormat(q.number);
+      if (p) existingKeys.add(`${q.page}::${p.prefix}#${p.num}`);
+      existingKeys.add(`${q.page}::${normalizeCoreNumber(q.number)}`);
+    }
 
     for (const retryPage of retryPages) {
       const pageData = pageDataMap.get(retryPage);
-      if (!pageData || !fs.existsSync(pageData.imgPath)) {
-        console.warn(`[Phase2] 페이지 ${retryPage}의 임시 이미지가 없어 재분석 불가`);
-        continue;
-      }
+      if (!pageData || !fs.existsSync(pageData.imgPath)) continue;
 
-      // 해당 페이지 근처에서 누락된 번호만 필터링하여 힌트로 전달
+      // 해당 페이지 문항 번호 범위를 접두사 포함 정확하게 파싱 (기존 /^\d+$/ 및 NaN 버그 수정!)
+      const pageParsed = allQuestions
+        .filter(q => q.page === retryPage)
+        .map(q => parseNumberFormat(q.number))
+        .filter((p): p is NonNullable<ReturnType<typeof parseNumberFormat>> => p !== null);
+
       const relevantMissing = missing.filter(m => {
-        const num = parseInt(m, 10);
-        const pageQuestions = allQuestions
-          .filter(q => q.page === retryPage && /^\d+$/.test(q.number))
-          .map(q => parseInt(q.number, 10));
-        if (pageQuestions.length === 0) return true;
-        const minNum = Math.min(...pageQuestions);
-        const maxNum = Math.max(...pageQuestions);
-        return num >= minNum - 10 && num <= maxNum + 10;
+        if (pageParsed.length === 0) return true; // 통페이지 누락(0문항)이면 전체 후보 전달
+        const samePrefix = pageParsed.filter(p => p.prefix === m.prefix);
+        if (samePrefix.length === 0) return false;
+        const minNum = Math.min(...samePrefix.map(p => p.num));
+        const maxNum = Math.max(...samePrefix.map(p => p.num));
+        return m.num >= minNum - 12 && m.num <= maxNum + 12;
       });
 
       if (relevantMissing.length === 0) continue;
 
       try {
-        let result;
+        let retryQuestions: Question[] = [];
         if (type === 'teacher_quick') {
-          result = await analyzeQuickAnswerPage(ai, pageData.imgPath, retryPage, workbookId, startNumber);
+          const res = await analyzeQuickAnswerPage(ai, settings, pageData.imgPath, retryPage, workbookId, startNumber);
+          retryQuestions = res.questions;
         } else {
           const extraHints = `
-[주의] 이 페이지에서 다음 문제 번호가 누락된 것으로 보입니다: ${relevantMissing.join(', ')}
-이 번호들의 문제가 이 페이지에 있는지 특히 신중하게 확인해주세요.
-문제 번호가 작은 글씨, 볼드체, 원 안의 숫자, 색상이 다른 텍스트 등 다양한 형태로 되어 있을 수 있습니다.
-빈 공간이 아닌 실제 문제 내용이 있는 영역만 bbox로 잡아주세요.
+[심층 누락 복구 모드] 이 페이지(p.${retryPage})에서 다음 문제 번호들이 누락된 것으로 의심됩니다:
+${relevantMissing.map(m => m.label).join(', ')}
+위 번호들이 이 페이지에 실제로 존재하는지 정밀하게 확인하고, 존재한다면 빠짐없이 정확한 box_2d로 추출해 주세요.
+(단, 페이지에 실제로 없는 번호를 억지로 지어내지는 마세요.)
 `;
-          result = await analyzeAndCropPage(
-            ai, pageData.imgPath, retryPage, pageData.width, pageData.height, workbookId, typeLabel, extraHints, startNumber, prevColumnLayout, !!settings.useProLayout, !!settings.useProLayout // 재분석 시 Pro 사용 켜져있으면 Pro 전체 분석으로 시도
-          );
+          const res = await analyzeAndCropPage({
+            ai,
+            settings,
+            pageImgPath: pageData.imgPath,
+            pageCounter: retryPage,
+            pageWidth: pageData.width,
+            pageHeight: pageData.height,
+            workbookId,
+            typeLabel,
+            blueprint,
+            extraHints,
+            startNumber,
+            prevColumnLayout,
+            forceDeepAnalysis: true, // 누락 복구는 항상 심층 모델(Gemini 4 Neon) 사용
+          });
+          retryQuestions = res.questions;
         }
-        const retryQuestions = result.questions;
 
         for (const q of retryQuestions) {
-          if (!existingNumbers.has(q.number)) {
+          const p = parseNumberFormat(q.number);
+          const key1 = p ? `${q.page}::${p.prefix}#${p.num}` : `${q.page}::${normalizeCoreNumber(q.number)}`;
+          if (!existingKeys.has(key1)) {
             allQuestions.push(q);
-            existingNumbers.add(q.number);
-            console.log(`[Phase2] 누락 문제 복구: ${q.number} (p.${retryPage})`);
+            existingKeys.add(key1);
+            console.log(`[Phase2] 누락 문제 복구 성공: ${q.number} (p.${retryPage})`);
           }
         }
       } catch (e) {
-        console.error(`[Phase2] 페이지 ${retryPage} 재분석 실패:`, e);
+        console.error(`[Phase2] 페이지 ${retryPage} 심층 복구 실패:`, e);
       }
 
-      await delay(1500);
+      await delay(1200);
     }
   } else {
-    console.log(`[Phase2] 번호 연속성 검사 완료: 누락 없음`);
+    console.log(`[Phase2] 번호 연속성 감사 완료: 누락 없음`);
   }
-  
-  // ===== 정리 =====
+
+  // ===== 임시 이미지 정리 =====
   if (fs.existsSync(tempDir)) fs.rmSync(tempDir, { recursive: true, force: true });
 
-  // 문제 번호순 정렬
+  // 페이지 및 번호순 정렬
   allQuestions.sort((a, b) => {
-    const numA = parseInt(a.number, 10);
-    const numB = parseInt(b.number, 10);
-    if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-    return a.number.localeCompare(b.number);
+    if (a.page !== b.page) return a.page - b.page;
+    const pa = parseNumberFormat(a.number);
+    const pb = parseNumberFormat(b.number);
+    if (pa && pb && pa.prefix === pb.prefix && pa.num !== pb.num) {
+      return pa.num - pb.num;
+    }
+    return a.number.localeCompare(b.number, undefined, { numeric: true });
   });
 
   saveQuestions(workbookId, allQuestions);
-  
-  const summaryMsg = missing.length > 0
-    ? `추출 완료: ${allQuestions.length}문제 (${missing.length}개 누락 구간 재분석됨)`
-    : `추출 완료: ${allQuestions.length}문제 처리됨`;
-  
+
+  const summaryMsg =
+    missing.length > 0
+      ? `추출 완료: ${allQuestions.length}문제 (누락 의심 ${missing.length}건 심층 복구 점검 완료)`
+      : `추출 완료: ${allQuestions.length}문제 처리됨`;
+
   onProgress(summaryMsg, 100);
   return allQuestions;
 }
 
 /**
- * Phase 2 (구형): 온디맨드 문제 이미지 추출 (더 이상 사용하지 않음)
- * - 이미 사전 단계(createPdfIndex)에서 전체 추출이 완료되므로, 배열을 그대로 반환합니다.
+ * 구형 호환 래퍼 (이미 createPdfIndex에서 전체 추출 완료)
  */
 export async function extractAndCropQuestions(
   workbookId: string,
   pdfPath: string,
   targetQuestions: Question[],
-  type: 'student' | 'teacher'
+  type: 'student' | 'teacher' | 'teacher_quick'
 ): Promise<Question[]> {
   return targetQuestions;
 }

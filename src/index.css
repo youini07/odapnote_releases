@@ -1,4 +1,5 @@
-@import "tailwindcss";
+/* 왜 source("../src")? 프로젝트 내 대용량 PDF/체크 JSON/하네스 폴더 스캔을 제외해 빌드 안정성·속도 확보 */
+@import "tailwindcss" source("../src");
 
 .custom-scrollbar::-webkit-scrollbar { width: 6px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }

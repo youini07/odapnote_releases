@@ -7,7 +7,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FileText, Download, Printer, Eye, Loader2,
   CheckCircle2, AlertCircle, Plus, X, Image,
-  BookOpen, User, ChevronDown, Search
+  BookOpen, User, ChevronDown, Search, Share2
 } from 'lucide-react';
 import type { Student, Workbook, Question } from './types';
 
@@ -65,8 +65,11 @@ export default function OdapNotePanel() {
     success: boolean;
     notePath?: string;
     answerPath?: string | null;
+    sharedNotePath?: string | null;
+    sharedError?: string;
     error?: string;
     name?: string;
+    studentName?: string;
   } | null>(null);
   const [allQuestions, setAllQuestions] = useState<Question[]>([]);
   const [allQuestionImages, setAllQuestionImages] = useState<Record<string, string>>({});
@@ -168,11 +171,15 @@ export default function OdapNotePanel() {
 
     setPreviewQuestions(matched);
 
-    // 이미지 로딩
+    // 이미지 로딩 (공통 보기 이미지 포함)
     const images: Record<string, string> = {};
     for (const q of matched) {
       const base64 = await window.electronAPI.readImageAsBase64(q.imagePath);
       if (base64) images[q.id] = base64;
+      if (q.sharedContextImagePath) {
+        const ctxBase64 = await window.electronAPI.readImageAsBase64(q.sharedContextImagePath);
+        if (ctxBase64) images[`ctx_${q.id}`] = ctxBase64;
+      }
     }
     setPreviewImages(images);
   };
@@ -194,12 +201,16 @@ export default function OdapNotePanel() {
     );
 
     setIsGenerating(false);
+    const stuName = students.find(s => s.id === selectedStudentId)?.name;
     setResult({
       success: res.success,
       notePath: res.notePath,
       answerPath: res.answerPath,
+      sharedNotePath: res.sharedNotePath,
+      sharedError: res.sharedError,
       error: res.error,
       name: res.record?.name,
+      studentName: stuName,
     });
 
     if (res.success) {
@@ -372,6 +383,16 @@ export default function OdapNotePanel() {
                 <div className="text-xs text-indigo-500/80">
                   {result.name}
                 </div>
+                {result.sharedNotePath && (
+                  <div className="text-[11px] text-emerald-600 mt-1">
+                    ✓ 공유 폴더에도 자동 저장됨: {result.sharedNotePath}
+                  </div>
+                )}
+                {result.sharedError && (
+                  <div className="text-[11px] text-amber-600 mt-1">
+                    ⚠ 공유 폴더 자동 저장 실패 (로컬 PDF는 정상 생성됨): {result.sharedError}
+                  </div>
+                )}
               </>
             ) : (
               <>
@@ -397,6 +418,24 @@ export default function OdapNotePanel() {
                   >
                     <Printer size={12} />
                     프린트
+                  </button>
+                  <button
+                    onClick={async () => {
+                      const shareRes = await window.electronAPI.shareOdapNoteToFolder(
+                        result.notePath!,
+                        result.answerPath,
+                        result.studentName
+                      );
+                      if (shareRes.success) {
+                        alert(`공유 폴더에 복사되었습니다.\n${shareRes.copiedNotePath}`);
+                      } else {
+                        alert(`공유 실패: ${shareRes.error}`);
+                      }
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-lg flex items-center gap-1 transition-colors"
+                  >
+                    <Share2 size={12} />
+                    공유 폴더로
                   </button>
                 </>
               )}
@@ -452,12 +491,24 @@ export default function OdapNotePanel() {
                   {/* 2×2 그리드 */}
                   <div className="grid grid-cols-2 gap-0.5">
                     {pageQuestions.map((q) => (
-                      <div key={q.id} className="border border-gray-300 p-2 min-h-[120px]">
+                      <div key={q.id} className="border border-gray-300 p-2 min-h-[120px] space-y-1">
+                        {previewImages[`ctx_${q.id}`] && (
+                          <div className="bg-slate-50 border border-slate-200 rounded p-1">
+                            <div className="text-[9px] font-bold text-indigo-600 mb-0.5">
+                              [{q.sharedContextLabel || '공통 보기'}]
+                            </div>
+                            <img
+                              src={previewImages[`ctx_${q.id}`]}
+                              alt={`공통보기 ${q.number}`}
+                              className="max-h-[56px] object-contain"
+                            />
+                          </div>
+                        )}
                         {previewImages[q.id] ? (
                           <img
                             src={previewImages[q.id]}
                             alt={`문제 ${q.number}`}
-                            className="max-h-[80px] object-contain"
+                            className="max-h-[85px] object-contain"
                           />
                         ) : (
                           <div className="flex items-center gap-1 text-[10px] text-gray-600 py-2">
@@ -521,9 +572,15 @@ export default function OdapNotePanel() {
                   </div>
                   <div className="flex flex-col h-full">
                     <div className="flex items-center justify-between mb-1 pr-6">
-                      <div className="flex items-center gap-1">
-                        <span className="text-[10px] font-bold text-indigo-600">#{q.number.replace(/^P\d+[_ \-]/, '')}</span>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className="text-[10px] font-bold text-indigo-600">#{q.number.replace(/^(?:P\d+[_ \-])+/, '')}</span>
                         <span className="text-[9px] text-slate-500">p.{q.page}</span>
+                        {q.sharedContextImagePath && (
+                          <span className="text-[8px] px-1 rounded bg-indigo-100 text-indigo-700 font-semibold">공통보기</span>
+                        )}
+                        {q.hasGraph && (
+                          <span className="text-[8px] px-1 rounded bg-emerald-100 text-emerald-700 font-semibold">그래프</span>
+                        )}
                       </div>
                     </div>
                     {allQuestionImages[q.id] ? (

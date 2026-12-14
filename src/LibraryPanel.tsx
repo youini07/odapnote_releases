@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Download, Upload, Search, Book, Image as ImageIcon, Trash2, FolderOpen, Calendar, Clock, Loader2, RefreshCw, ChevronDown, ChevronUp, Edit2, Save, FileText } from 'lucide-react';
+import { Download, Upload, Search, Book, Image as ImageIcon, Trash2, FolderOpen, Calendar, Clock, Loader2, RefreshCw, ChevronDown, ChevronUp, Edit2, Save, FileText, Share2, FolderSync } from 'lucide-react';
 import type { Workbook, Question } from './types';
+import SharedWorkbooksModal from './SharedWorkbooksModal';
 
 interface EBook extends Workbook {
   coverImage?: string;
@@ -13,6 +14,7 @@ export default function LibraryPanel() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [showSharedModal, setShowSharedModal] = useState(false);
   
   // 선택된 책의 ID
   const [expandedBookId, setExpandedBookId] = useState<string | null>(null);
@@ -97,6 +99,23 @@ export default function LibraryPanel() {
     } catch (error) {
       console.error(error);
       alert('오류가 발생했습니다.');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleShareToFolder = async (workbookId: string) => {
+    setActionLoading(`share_${workbookId}`);
+    try {
+      const result = await window.electronAPI.shareWorkbookToFolder(workbookId);
+      if (result.success) {
+        alert(`공유 폴더에 문제집이 저장되었습니다.\n${result.sharedPath}`);
+      } else {
+        alert(`공유 실패: ${result.error}`);
+      }
+    } catch (error) {
+      console.error(error);
+      alert('공유 중 오류가 발생했습니다.');
     } finally {
       setActionLoading(null);
     }
@@ -257,6 +276,13 @@ export default function LibraryPanel() {
             title="새로고침"
           >
             <RefreshCw size={18} />
+          </button>
+          <button
+            onClick={() => setShowSharedModal(true)}
+            className="flex items-center gap-2 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-sm font-bold rounded-xl transition-all"
+          >
+            <FolderSync size={16} />
+            공유 폴더함
           </button>
           <button 
             onClick={handleImport}
@@ -479,14 +505,24 @@ export default function LibraryPanel() {
                                 </button>
                               </div>
                               
-                              <button 
-                                onClick={() => handleExport(expandedBook.id)}
-                                disabled={actionLoading === `export_${expandedBook.id}`}
-                                className="w-full flex items-center justify-center gap-2 py-3 mt-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-sm font-bold transition-colors disabled:opacity-50 border border-indigo-200 shadow-sm"
-                              >
-                                {actionLoading === `export_${expandedBook.id}` ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />}
-                                세이브 파일로 추출
-                              </button>
+                              <div className="flex items-center gap-2 mt-2">
+                                <button 
+                                  onClick={() => handleExport(expandedBook.id)}
+                                  disabled={actionLoading === `export_${expandedBook.id}`}
+                                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 border border-indigo-200 shadow-sm"
+                                >
+                                  {actionLoading === `export_${expandedBook.id}` ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
+                                  파일로 추출
+                                </button>
+                                <button 
+                                  onClick={() => handleShareToFolder(expandedBook.id)}
+                                  disabled={actionLoading === `share_${expandedBook.id}`}
+                                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 border border-emerald-200 shadow-sm"
+                                >
+                                  {actionLoading === `share_${expandedBook.id}` ? <Loader2 size={15} className="animate-spin" /> : <Share2 size={15} />}
+                                  공유 폴더로 공유
+                                </button>
+                              </div>
                             </div>
                             
                             {/* 오른쪽 미리보기 영역 */}
@@ -540,6 +576,11 @@ export default function LibraryPanel() {
           </div>
         )}
       </div>
+      <SharedWorkbooksModal
+        isOpen={showSharedModal}
+        onClose={() => setShowSharedModal(false)}
+        onImported={loadLibrary}
+      />
     </div>
   );
 }

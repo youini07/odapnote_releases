@@ -4,7 +4,7 @@
 // ================================================================
 
 import { useState, useEffect, useCallback } from 'react';
-import { Users, UserPlus, Trash2, Edit2, FileText, Calendar, Hash, X, Save, Printer, FolderOpen, CheckSquare } from 'lucide-react';
+import { Users, UserPlus, Trash2, Edit2, FileText, Calendar, Hash, X, Save, Printer, FolderOpen, CheckSquare, Share2 } from 'lucide-react';
 import type { Student, OdapNoteRecord } from './types';
 
 export default function StudentPanel() {
@@ -196,7 +196,7 @@ export default function StudentPanel() {
                 </div>
               ) : (
                 selectedStudent.odapNotes.map(record => (
-                  <OdapNoteRecordCard key={record.id} record={record} studentId={selectedStudent.id} onDeleted={loadStudents} />
+                  <OdapNoteRecordCard key={record.id} record={record} studentId={selectedStudent.id} studentName={selectedStudent.name} onDeleted={loadStudents} />
                 ))
               )}
             </div>
@@ -296,7 +296,7 @@ export default function StudentPanel() {
 
 // ===================== 오답노트 기록 카드 =====================
 
-function OdapNoteRecordCard({ record, studentId, onDeleted }: { record: OdapNoteRecord, studentId: string, onDeleted?: () => void }) {
+function OdapNoteRecordCard({ record, studentId, studentName, onDeleted }: { record: OdapNoteRecord, studentId: string, studentName?: string, onDeleted?: () => void }) {
   const [layout, setLayout] = useState<number>(4);
   const [isPrinting, setIsPrinting] = useState(false);
   const [showAnswers, setShowAnswers] = useState(false);
@@ -418,6 +418,21 @@ function OdapNoteRecordCard({ record, studentId, onDeleted }: { record: OdapNote
               title="답안지 보기"
             >
               <CheckSquare size={14} />
+            </button>
+            <button
+              onClick={async () => {
+                if (!record.exportedPath) return;
+                const res = await window.electronAPI.shareOdapNoteToFolder(record.exportedPath, null, studentName);
+                if (res.success) {
+                  alert(`공유 폴더로 복사되었습니다.\n${res.copiedNotePath}`);
+                } else {
+                  alert(`공유 실패: ${res.error}`);
+                }
+              }}
+              className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-500/10 rounded-md transition-colors"
+              title="공유 폴더로 보내기"
+            >
+              <Share2 size={14} />
             </button>
             <button
               onClick={handleOpenFolder}

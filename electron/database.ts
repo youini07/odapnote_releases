@@ -4,20 +4,35 @@
 // 로컬 파일 시스템에서 간단하게 데이터를 관리하기 위함
 // ================================================================
 
-import { app } from 'electron';
+import * as electronPkg from 'electron';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { Workbook, Question, Student, OdapNoteRecord, AppSettings } from './types.js';
 
+// 왜 이렇게? Electron 외부(CLI 하네스 Node.js 실행)에서도 안전하게 모듈을 로드하기 위함
+const electronApp: { getPath?: (name: string) => string } | null =
+  (electronPkg as any)?.app || (electronPkg as any)?.default?.app || null;
+
 /** 시스템 기본 데이터 저장 디렉토리 (settings.json 등 유지) */
 export function getSystemDataDir(): string {
-  const dir = path.join(app.getPath('userData'), 'odapnote_data');
+  // CLI 평가 하네스가 실데이터를 건드리지 않도록 격리 환경변수 최우선 지원
+  if (process.env.ODAPNOTE_DATA_DIR) {
+    const dir = process.env.ODAPNOTE_DATA_DIR;
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+  const baseDir = electronApp?.getPath ? electronApp.getPath('userData') : os.tmpdir();
+  const dir = path.join(baseDir, 'odapnote_data');
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
 
 /** 실제 데이터가 저장되는 디렉토리 (커스텀 경로가 있으면 우선 사용) */
 export function getDataDir(): string {
+  if (process.env.ODAPNOTE_DATA_DIR) {
+    return getSystemDataDir();
+  }
   const systemDir = getSystemDataDir();
   const settingsPath = path.join(systemDir, 'settings.json');
   try {
@@ -153,15 +168,25 @@ export function deleteQuestions(workbookId: string, questionIds: string[]): { su
   try {
     let questions = getQuestions(workbookId);
     const toDelete = questions.filter(q => questionIds.includes(q.id));
+    const remaining = questions.filter(q => !questionIds.includes(q.id));
+
+    // 남아있는 다른 문제가 여전히 참조 중인 공통 보기 이미지 집합
+    const activeSharedPaths = new Set(
+      remaining.map(q => q.sharedContextImagePath).filter(Boolean)
+    );
     
     // 이미지 파일 삭제
     for (const q of toDelete) {
       if (q.imagePath && fs.existsSync(q.imagePath)) {
         fs.unlinkSync(q.imagePath);
       }
+      // 다른 문제가 참조하지 않는 고아 공통 보기 이미지만 안전하게 삭제
+      if (q.sharedContextImagePath && !activeSharedPaths.has(q.sharedContextImagePath) && fs.existsSync(q.sharedContextImagePath)) {
+        fs.unlinkSync(q.sharedContextImagePath);
+      }
     }
     
-    questions = questions.filter(q => !questionIds.includes(q.id));
+    questions = remaining;
     saveQuestions(workbookId, questions);
     
     const workbooks = getWorkbooks();
@@ -302,6 +327,13 @@ export function getAppSettings(): AppSettings {
     showTabSuneung: true,
     showTabSchool: true,
     showTabMaterial: true,
+    useProLayout: false,
+    generalModel: 'gemini-4-hydrogen',
+    deepModel: 'gemini-4-neon',
+    autoDeepFallback: true,
+    autoEnlargeGraphQuestions: true,
+    sharedFolderPath: '',
+    autoShareOdapNotes: false,
   };
   
   const savedSettings = readJson<AppSettings>(filePath, defaults);
@@ -326,10 +358,12 @@ export function saveAppSettings(settings: AppSettings): void {
  */
 function getGeminiKeyFrom822Link(): string {
   try {
+    const appDataDir = electronApp?.getPath ? electronApp.getPath('appData') : process.env.APPDATA || '';
+    if (!appDataDir) return '';
     const possiblePaths = [
-      path.join(app.getPath('appData'), '822 Link', 'config.json'),
-      path.join(app.getPath('appData'), '822-link', 'config.json'),
-      path.join(app.getPath('appData'), 'Band Admin', 'catalog_config.json'),
+      path.join(appDataDir, '822 Link', 'config.json'),
+      path.join(appDataDir, '822-link', 'config.json'),
+      path.join(appDataDir, 'Band Admin', 'catalog_config.json'),
     ];
     for (const p of possiblePaths) {
       if (fs.existsSync(p)) {
@@ -356,58 +390,63 @@ export function rescanQuestionImages(workbookId: string): { success: boolean, ad
     if (!fs.existsSync(dir)) return { success: false, error: '이미지 디렉토리를 찾을 수 없습니다.', addedCount: 0 };
     
     let questions = getQuestions(workbookId);
-    
-    // 이전에 잘못된 스캔으로 인해 추가된 P000_ 형태의 문제 번호 정리 (자동 복구)
-    const originalLength = questions.length;
-    questions = questions.filter(q => !/^P\d+_.+/i.test(q.number));
-    
-    const existingNumbers = new Set(questions.map(q => normalizeNumber(q.number)));
+
+    // [중요 수정] 기존에는 /^P\d+_.+/ 문항을 일괄 삭제하여 정상 AI 분석 메타데이터(bbox/공통보기)가
+    // 전부 유실되는 치명 버그가 있었음. 이제 기존 문항과 파일명을 그대로 보존하고 미등록 PNG만 안전 추가함.
+    const existingFiles = new Set(
+      questions.map(q => (q.imagePath ? path.basename(q.imagePath).toLowerCase() : '')).filter(Boolean)
+    );
+    const existingPageNumKeys = new Set(
+      questions.map(q => `${q.page}::${normalizeNumber(q.number)}`)
+    );
     
     const files = fs.readdirSync(dir);
     let addedCount = 0;
     
     for (const file of files) {
-      if (file.toLowerCase().endsWith('.png')) {
-        let basename = path.parse(file).name;
-        let pageNum = 1;
-        
-        // P008_0018.png 와 같이 페이지 접두사가 붙은 경우 분리 추출
-        const match = basename.match(/^P(\d+)_(.+)$/i);
-        if (match) {
-          pageNum = parseInt(match[1], 10);
-          basename = match[2];
-        }
-        
-        const num = normalizeNumber(basename);
-        
-        if (!existingNumbers.has(num)) {
-          // get the workbook type
-          const workbooks = getWorkbooks();
-          const wb = workbooks.find(w => w.id === workbookId);
-          const wbType = wb ? wb.type : 'student';
+      const lower = file.toLowerCase();
+      if (!lower.endsWith('.png')) continue;
+      // 표지, 목차, 공통 보기 이미지는 개별 문제로 오등록하지 않도록 제외
+      if (lower.startsWith('cover_') || lower.startsWith('toc_') || lower.includes('_shared_')) continue;
+      if (existingFiles.has(lower)) continue;
 
-          questions.push({
-            id: `q_manual_${Date.now()}_${Math.random().toString(36).slice(2,8)}`,
-            number: num,
-            page: pageNum,
-            imagePath: path.join(dir, file),
-            textContent: '',
-            workbookId: workbookId,
-            type: '미분류',
-            bbox: { x: 0, y: 0, width: 0, height: 0 }
-          });
-          existingNumbers.add(num);
-          addedCount++;
-        }
+      let basename = path.parse(file).name;
+      let pageNum = 1;
+      
+      // P008_0018.png (또는 구버전 이중 접두사 P008_P008_0018.png) 분리 추출
+      const match = basename.match(/^(?:P(\d+)_)+(.+)$/i);
+      if (match) {
+        pageNum = parseInt(match[1], 10);
+        basename = match[2];
+      }
+      
+      const num = normalizeNumber(basename);
+      const pageNumKey = `${pageNum}::${num}`;
+      
+      if (!existingPageNumKeys.has(pageNumKey)) {
+        questions.push({
+          id: `q_manual_${Date.now()}_${Math.random().toString(36).slice(2,8)}`,
+          number: `P${String(pageNum).padStart(3, '0')}_${num}`,
+          page: pageNum,
+          imagePath: path.join(dir, file),
+          textContent: '',
+          workbookId: workbookId,
+          type: '미분류',
+          bbox: { x: 0, y: 0, width: 0, height: 0 }
+        });
+        existingFiles.add(lower);
+        existingPageNumKeys.add(pageNumKey);
+        addedCount++;
       }
     }
     
-    if (addedCount > 0 || questions.length !== originalLength) {
+    if (addedCount > 0) {
       questions.sort((a, b) => {
-         const numA = parseInt(a.number, 10);
-         const numB = parseInt(b.number, 10);
-         if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-         return a.number.localeCompare(b.number);
+        if (a.page !== b.page) return a.page - b.page;
+        const numA = parseInt(normalizeNumber(a.number), 10);
+        const numB = parseInt(normalizeNumber(b.number), 10);
+        if (!isNaN(numA) && !isNaN(numB) && numA !== numB) return numA - numB;
+        return a.number.localeCompare(b.number);
       });
       saveQuestions(workbookId, questions);
       
@@ -419,7 +458,6 @@ export function rescanQuestionImages(workbookId: string): { success: boolean, ad
       }
     }
     
-    // 만약 에러 복구만 일어났고 추가된 건 없다면, 복구된 사실을 알리기 위해 임의로 addedCount를 반환하지 않고 success 처리
     return { success: true, addedCount };
   } catch (error: any) {
     return { success: false, error: error.message, addedCount: 0 };

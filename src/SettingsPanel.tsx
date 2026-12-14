@@ -3,7 +3,7 @@
 // ================================================================
 
 import { useState, useEffect, useRef } from 'react';
-import { Settings, HardDrive, FileText, Printer, RefreshCw, CheckCircle2, AlertCircle, Lock, Folder, KeyRound, UserCircle } from 'lucide-react';
+import { Settings, HardDrive, FileText, Printer, RefreshCw, CheckCircle2, AlertCircle, Lock, Folder, KeyRound, UserCircle, FolderSync, Sparkles, Maximize2 } from 'lucide-react';
 import type { AppSettings } from './types';
 import { ChangePasswordModal } from './ChangePasswordModal';
 
@@ -81,6 +81,13 @@ export default function SettingsPanel({ token, onSettingsChange }: SettingsPanel
     const newDir = await window.electronAPI.selectSaveDir();
     if (newDir && settings) {
       setSettings({ ...settings, customStorageDir: newDir });
+    }
+  };
+
+  const handleSelectSharedFolder = async () => {
+    const folder = await window.electronAPI.selectSharedFolder();
+    if (folder && settings) {
+      setSettings({ ...settings, sharedFolderPath: folder });
     }
   };
 
@@ -341,6 +348,59 @@ export default function SettingsPanel({ token, onSettingsChange }: SettingsPanel
               </div>
             </div>
 
+            {/* 공유 폴더 연동 (문제집 · 오답노트 공유) */}
+            <div className="bg-white shadow-sm border border-slate-200 rounded-xl p-5">
+              <h3 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-2">
+                <FolderSync size={15} className="text-indigo-500" />
+                공유 폴더 연동 (문제집 · 오답노트 공유)
+              </h3>
+              <p className="text-[11px] text-slate-500 mb-3 leading-relaxed">
+                OneDrive, NAS, 학원 네트워크 공유 폴더(`\\서버\공유폴더`)를 지정하면 여러 PC에서 문제집(`.odapbk`)과 생성된 오답노트 PDF를 충돌 없이 안전하게 공유할 수 있습니다.
+              </p>
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <div
+                    className="flex-1 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-600 text-xs font-mono truncate shadow-inner"
+                    title={settings.sharedFolderPath || '설정되지 않음'}
+                  >
+                    {settings.sharedFolderPath || '공유 폴더가 지정되지 않았습니다'}
+                  </div>
+                  <button
+                    onClick={handleSelectSharedFolder}
+                    className="px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    폴더 선택
+                  </button>
+                  {settings.sharedFolderPath && (
+                    <button
+                      onClick={async () => {
+                        const res = await window.electronAPI.openSharedFolder();
+                        if (!res.success) alert(res.error || '폴더를 열 수 없습니다.');
+                      }}
+                      className="px-3 py-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      열기
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  onClick={() => setSettings({ ...settings, autoShareOdapNotes: !settings.autoShareOdapNotes })}
+                  className="flex items-center justify-between px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer hover:border-indigo-400 transition-colors"
+                >
+                  <div>
+                    <div className="text-xs font-semibold text-slate-700">오답노트 생성 시 공유 폴더에 자동 저장</div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      `&#123;공유폴더&#125;/오답노트/&#123;학생이름&#125;/` 폴더에 문제지·답안지 PDF를 자동 복사합니다.
+                    </div>
+                  </div>
+                  <div className={`w-10 h-5 rounded-full transition-colors shrink-0 ${settings.autoShareOdapNotes ? 'bg-indigo-500' : 'bg-slate-300'}`}>
+                    <div className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform ${settings.autoShareOdapNotes ? 'translate-x-5' : 'translate-x-0'}`} />
+                  </div>
+                </div>
+              </div>
+            </div>
+
           </div>
 
           {/* 오른쪽 열 (Right Column) */}
@@ -413,24 +473,98 @@ export default function SettingsPanel({ token, onSettingsChange }: SettingsPanel
                   </select>
                 </div>
 
-                {/* Pro 레이아웃 분석 모드 */}
+                {/* 그래프·도형 문제 자동 확대 */}
                 <div className="pt-2 border-t border-slate-200 mt-4">
                   <label className="block text-xs text-slate-500 mb-1.5 font-medium flex items-center justify-between">
-                    <span>Pro 레이아웃 분석</span>
-                    <span className="text-[10px] text-violet-400 bg-violet-400/10 px-2 py-0.5 rounded">고정밀 모드</span>
+                    <span className="flex items-center gap-1.5">
+                      <Maximize2 size={12} className="text-emerald-500" />
+                      그래프·도형·긴 문제 자동 확대 출력
+                    </span>
+                    <span className="text-[10px] text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded">화질·가독성 개선</span>
                   </label>
-                  <p className="text-[11px] text-slate-500 mb-3 leading-relaxed">
-                    각 페이지의 단(column) 구조를 Gemini Pro로 정밀 분석합니다.<br/>
-                    문제가 잘리는 현상이 크게 줄어들지만, API 비용이 증가합니다.
+                  <p className="text-[11px] text-slate-500 mb-2.5 leading-relaxed">
+                    그래프나 보기가 들어가 세로로 긴 문제가 작게 축소되지 않도록 셀 높이 제한을 최대 76~82%까지 자동 확장합니다.
                   </p>
+                  <div
+                    onClick={() => setSettings({ ...settings, autoEnlargeGraphQuestions: !(settings.autoEnlargeGraphQuestions ?? true) })}
+                    className="flex items-center justify-between px-3 py-2.5 bg-white border border-slate-200 rounded-lg cursor-pointer hover:border-emerald-400 transition-colors"
+                  >
+                    <span className="text-sm text-slate-700">
+                      {(settings.autoEnlargeGraphQuestions ?? true) ? '✅ 그래프·긴 문제 자동 확대 켜짐' : '⬜ 고정 비율(58%) 사용'}
+                    </span>
+                    <div className={`w-10 h-5 rounded-full transition-colors ${(settings.autoEnlargeGraphQuestions ?? true) ? 'bg-emerald-500' : 'bg-slate-300'}`}>
+                      <div className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform ${(settings.autoEnlargeGraphQuestions ?? true) ? 'translate-x-5' : 'translate-x-0'}`} />
+                    </div>
+                  </div>
+                </div>
+
+                {/* AI 분석 모델 & 심층 분석 모드 (Hydrogen / Neon) */}
+                <div className="pt-3 border-t border-slate-200 mt-4 space-y-3">
+                  <label className="block text-xs text-slate-500 font-medium flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles size={13} className="text-violet-500" />
+                      AI 분석 모델 (Gemini 4 Hydrogen / Neon)
+                    </span>
+                    <span className="text-[10px] text-violet-500 bg-violet-500/10 px-2 py-0.5 rounded">최신 4세대</span>
+                  </label>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">일반 분석 모델</label>
+                      <select
+                        value={settings.generalModel || 'gemini-4-hydrogen'}
+                        onChange={(e) => setSettings({ ...settings, generalModel: e.target.value })}
+                        className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-slate-800 text-xs focus:outline-none focus:border-violet-500"
+                      >
+                        <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (권장)</option>
+                        <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+                        <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (초저비용)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-500 mb-1">심층 분석 모델</label>
+                      <select
+                        value={settings.deepModel || 'gemini-4-neon'}
+                        onChange={(e) => setSettings({ ...settings, deepModel: e.target.value })}
+                        className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-slate-800 text-xs focus:outline-none focus:border-violet-500"
+                      >
+                        <option value="gemini-4-neon">Gemini 4 Neon (권장)</option>
+                        <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
+                        <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div
+                    onClick={() => setSettings({ ...settings, autoDeepFallback: !(settings.autoDeepFallback ?? true) })}
+                    className="flex items-center justify-between px-3 py-2.5 bg-white border border-slate-200 rounded-lg cursor-pointer hover:border-violet-400 transition-colors"
+                  >
+                    <div>
+                      <div className="text-xs font-medium text-slate-700">
+                        {(settings.autoDeepFallback ?? true) ? '✅ 자동 심층 보정 켜짐 (권장)' : '⬜ 자동 심층 보정 꺼짐'}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        교재 구조(Blueprint)·공통 보기·잘림 이상치·누락 페이지 감지 시 자동으로 심층 모델(Neon)이 정밀 보정합니다.
+                      </div>
+                    </div>
+                    <div className={`w-10 h-5 rounded-full transition-colors shrink-0 ${(settings.autoDeepFallback ?? true) ? 'bg-violet-500' : 'bg-slate-300'}`}>
+                      <div className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform ${(settings.autoDeepFallback ?? true) ? 'translate-x-5' : 'translate-x-0'}`} />
+                    </div>
+                  </div>
+
                   <div
                     onClick={() => setSettings({ ...settings, useProLayout: !settings.useProLayout })}
                     className="flex items-center justify-between px-3 py-2.5 bg-white border border-slate-200 rounded-lg cursor-pointer hover:border-violet-400 transition-colors"
                   >
-                    <span className="text-sm text-slate-700">
-                      {settings.useProLayout ? '✅ Pro 레이아웃 활성화됨' : '⬜ 비활성화 (Flash 단독)'}
-                    </span>
-                    <div className={`w-10 h-5 rounded-full transition-colors ${settings.useProLayout ? 'bg-violet-500' : 'bg-slate-300'}`}>
+                    <div>
+                      <div className="text-xs font-medium text-slate-700">
+                        {settings.useProLayout ? '✅ 전 페이지 레이아웃 심층 분석 켜짐' : '⬜ 전 페이지 심층 레이아웃 비활성화'}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        매 페이지마다 단 구조를 심층 모델로 먼저 분석합니다 (정확도 최대, API 비용 증가).
+                      </div>
+                    </div>
+                    <div className={`w-10 h-5 rounded-full transition-colors shrink-0 ${settings.useProLayout ? 'bg-violet-500' : 'bg-slate-300'}`}>
                       <div className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform ${settings.useProLayout ? 'translate-x-5' : 'translate-x-0'}`} />
                     </div>
                   </div>

@@ -43,6 +43,8 @@ export interface ElectronAPI {
     record?: OdapNoteRecord;
     notePath?: string;
     answerPath?: string | null;
+    sharedNotePath?: string | null;
+    sharedError?: string;
     error?: string;
   }>;
   exportFile: (odapNoteId: string, format: 'pdf' | 'hwpx') => Promise<any>;
@@ -53,6 +55,14 @@ export interface ElectronAPI {
   selectSaveDir: () => Promise<string | null>;
   selectLogoImage: () => Promise<string | null>;
   selectImageFile: () => Promise<string | null>;
+
+  // 공유 폴더 연동
+  selectSharedFolder: () => Promise<string | null>;
+  listSharedWorkbooks: () => Promise<{ success: boolean; items: SharedWorkbookItem[]; sharedPath?: string; error?: string }>;
+  shareWorkbookToFolder: (workbookId: string) => Promise<{ success: boolean; sharedPath?: string; error?: string }>;
+  importSharedWorkbook: (filePath: string) => Promise<{ success: boolean; workbookId?: string; error?: string }>;
+  shareOdapNoteToFolder: (notePath: string, answerPath?: string | null, studentName?: string) => Promise<{ success: boolean; copiedNotePath?: string; copiedAnswerPath?: string | null; error?: string }>;
+  openSharedFolder: (subFolder?: 'workbooks' | 'odapnotes') => Promise<{ success: boolean; error?: string }>;
 
   // 설정
   getAppSettings: () => Promise<AppSettings>;
@@ -82,6 +92,18 @@ declare global {
   }
 }
 
+export interface WorkbookBlueprint {
+  columnCount: number;
+  columns: Array<{ left: number; right: number }>;
+  dividerX?: number;
+  hasFourColumnSection?: boolean;
+  numberingStyle: 'sequential' | 'prefix_alpha' | 'sub_hyphen' | 'page_reset' | 'mixed';
+  numberingExamples?: string[];
+  sharedContextPatterns?: string[];
+  excludeHints?: string[];
+  analyzedModel?: string;
+}
+
 export interface Workbook {
   id: string;
   name: string;
@@ -100,6 +122,7 @@ export interface Workbook {
   grade?: string; // 학년
   publicationYear?: string; // 출판년도
   publisher?: string; // 출판사
+  blueprint?: WorkbookBlueprint;
 }
 
 export interface Question {
@@ -113,6 +136,10 @@ export interface Question {
   answerText?: string;
   textContent?: string;
   bbox: { x: number; y: number; width: number; height: number };
+  sharedContextImagePath?: string;
+  sharedGroupId?: string;
+  sharedContextLabel?: string;
+  hasGraph?: boolean;
 }
 
 export interface Student {
@@ -152,5 +179,22 @@ export interface AppSettings {
   showTabSuneung?: boolean; // 수능/모의고사 탭 표시 여부
   showTabSchool?: boolean; // 학교기출 탭 표시 여부
   showTabMaterial?: boolean; // 자료/시험지 탭 표시 여부
-  useProLayout?: boolean; // Pro 모델로 레이아웃 분석 (정확도↑ 비용↑)
+  useProLayout?: boolean; // 상위 구조·레이아웃 심층 분석 (Gemini 4 Neon)
+  generalModel?: string; // 일반 문제 추출 모델
+  deepModel?: string; // 심층 분석 모델
+  autoDeepFallback?: boolean; // 이상치/공통보기/누락 자동 심층 보정
+  autoEnlargeGraphQuestions?: boolean; // 그래프·도형 문제 자동 확대
+  sharedFolderPath?: string; // 공유 폴더 경로
+  autoShareOdapNotes?: boolean; // 오답노트 생성 시 공유 폴더 자동 저장
+}
+
+export interface SharedWorkbookItem {
+  fileName: string;
+  filePath: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  workbookId?: string;
+  workbookName?: string;
+  totalQuestions?: number;
+  alreadyImported?: boolean;
 }

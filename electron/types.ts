@@ -2,6 +2,19 @@
 // 공통 타입 정의 - Electron 메인 프로세스 + 렌더러에서 공유
 // ================================================================
 
+/** 상위 구조 설계(Blueprint) 요약 - 교재별 단/번호/공통보기 규칙 */
+export interface WorkbookBlueprint {
+  columnCount: number; // 주 단 개수 (1 또는 2)
+  columns: Array<{ left: number; right: number }>;
+  dividerX?: number; // 중앙 수직 구분선 x좌표 (0~1)
+  hasFourColumnSection?: boolean; // 쎈/RPM A단계 등 4소열 구간 존재 여부
+  numberingStyle: 'sequential' | 'prefix_alpha' | 'sub_hyphen' | 'page_reset' | 'mixed';
+  numberingExamples?: string[];
+  sharedContextPatterns?: string[]; // 예: "[12~14]", "<보기>", "[0001~0008]"
+  excludeHints?: string[]; // 제외할 개념/유형 박스 특징
+  analyzedModel?: string;
+}
+
 /** 문제집 정보 */
 export interface Workbook {
   id: string;
@@ -21,6 +34,7 @@ export interface Workbook {
   grade?: string; // 학년
   publicationYear?: string; // 출판년도
   publisher?: string; // 출판사
+  blueprint?: WorkbookBlueprint; // 상위 구조 분석 결과
 }
 
 /** 개별 문제 정보 */
@@ -35,6 +49,10 @@ export interface Question {
   answerText?: string;      // 매칭된 정답 텍스트 (빠른정답용)
   textContent?: string;   // AI가 인식한 텍스트 (참고용/빠른정답 원본 텍스트)
   bbox: BoundingBox;      // 페이지 내 위치 (비율 좌표)
+  sharedContextImagePath?: string; // 이어지는 문제의 공통 보기/지문 이미지 경로
+  sharedGroupId?: string;          // 같은 공통 보기를 공유하는 그룹 ID (예: P012_G1)
+  sharedContextLabel?: string;     // 공통 보기 라벨 (예: "[12~14] 공통 보기")
+  hasGraph?: boolean;              // 그래프/도형/표 포함 여부 (오답노트 자동 확대용)
 }
 
 /** 바운딩 박스 - 페이지 크기 대비 비율 (0~1) */
@@ -109,7 +127,25 @@ export interface AppSettings {
   showTabSuneung?: boolean; // 수능/모의고사 탭 표시 여부
   showTabSchool?: boolean; // 학교기출 탭 표시 여부
   showTabMaterial?: boolean; // 자료/시험지 탭 표시 여부
-  useProLayout?: boolean; // Pro 모델로 레이아웃 분석 (정확도↑ 비용↑)
+  useProLayout?: boolean; // 상위 구조·레이아웃 심층 분석 (Gemini 4 Neon)
+  generalModel?: string; // 일반 문제 추출 모델 (기본: gemini-4-hydrogen)
+  deepModel?: string; // 심층 분석 모델 (기본: gemini-4-neon)
+  autoDeepFallback?: boolean; // 이상치/공통보기/누락 감지 시 심층 모델 자동 재분석
+  autoEnlargeGraphQuestions?: boolean; // 그래프·세로 긴 문제 오답노트 자동 확대
+  sharedFolderPath?: string; // 문제집/오답노트 공유 폴더 경로
+  autoShareOdapNotes?: boolean; // 오답노트 생성 시 공유 폴더 자동 복사 여부
+}
+
+/** 공유 폴더 내 문제집 패키지 정보 */
+export interface SharedWorkbookItem {
+  fileName: string;
+  filePath: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  workbookId?: string;
+  workbookName?: string;
+  totalQuestions?: number;
+  alreadyImported?: boolean;
 }
 
 /** Electron API */

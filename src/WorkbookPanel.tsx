@@ -4,8 +4,9 @@
 // ================================================================
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Upload, BookOpen, Trash2, Link, Search, FileText, Loader2, AlertCircle, CheckCircle2, Image, ChevronDown, ChevronUp, RefreshCw, FolderOpen, Edit2, Save, X } from 'lucide-react';
+import { Upload, BookOpen, Trash2, Link, Search, FileText, Loader2, AlertCircle, CheckCircle2, Image, ChevronDown, ChevronUp, RefreshCw, FolderOpen, Edit2, Save, X, Share2, FolderSync } from 'lucide-react';
 import type { Workbook, Question } from './types';
+import SharedWorkbooksModal from './SharedWorkbooksModal';
 
 // ===================== 독립된 페이지 검색 컴포넌트 =====================
 function PageSearchInput({ onSearch }: { onSearch: (page: number) => void }) {
@@ -58,6 +59,24 @@ export default function WorkbookPanel() {
   const [questionImages, setQuestionImages] = useState<Record<string, string>>({});
   const [pairingMode, setPairingMode] = useState<string | null>(null); // 매칭할 문제집 ID
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showSharedModal, setShowSharedModal] = useState(false);
+  const [sharingWorkbookId, setSharingWorkbookId] = useState<string | null>(null);
+
+  const handleShareWorkbook = async (workbookId: string, name: string) => {
+    setSharingWorkbookId(workbookId);
+    try {
+      const res = await window.electronAPI.shareWorkbookToFolder(workbookId);
+      if (res.success) {
+        alert(`'${name}' 문제집이 공유 폴더에 저장되었습니다.\n경로: ${res.sharedPath}`);
+      } else {
+        alert(`공유 실패: ${res.error}`);
+      }
+    } catch (e: any) {
+      alert(`공유 중 오류 발생: ${e?.message || e}`);
+    } finally {
+      setSharingWorkbookId(null);
+    }
+  };
 
 
   // 데이터 로딩
@@ -307,6 +326,8 @@ export default function WorkbookPanel() {
                     onRescan={() => handleRescan(wb.id)}
                     onReloadData={() => handleReloadData(wb.id)}
                     onUpdateFolder={(folder) => handleUpdateFolder(wb.id, folder)}
+                    onShareToFolder={() => handleShareWorkbook(wb.id, wb.name)}
+                    isSharing={sharingWorkbookId === wb.id}
                     jobProgress={analyzingJobs[wb.id]}
                   />
                 ))}
@@ -327,10 +348,19 @@ export default function WorkbookPanel() {
     <div className="p-6 space-y-6">
       {/* 상단: PDF 업로드 영역 */}
       <div className="bg-white shadow-sm border border-slate-100 rounded-xl border border-slate-200 p-6">
-        <h2 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
-          <Upload size={20} className="text-indigo-600" />
-          PDF 문제집 분석
-        </h2>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+            <Upload size={20} className="text-indigo-600" />
+            PDF 문제집 분석
+          </h2>
+          <button
+            onClick={() => setShowSharedModal(true)}
+            className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5"
+          >
+            <FolderSync size={14} />
+            공유 폴더 문제집함
+          </button>
+        </div>
 
         <div className="flex flex-wrap items-end gap-4">
           {/* 문제집 유형 선택 */}
@@ -472,6 +502,13 @@ export default function WorkbookPanel() {
         {/* 교사용 문제집 */}
         {renderWorkbooksByFolder(teacherWorkbooks, "교사용 답안지", <FileText size={14} />)}
       </div>
+      {/* 공유 폴더 문제집함 모달 */}
+      <SharedWorkbooksModal
+        isOpen={showSharedModal}
+        onClose={() => setShowSharedModal(false)}
+        onImported={loadWorkbooks}
+      />
+
       {/* 삭제 확인 모달 */}
       {workbookToDelete && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
@@ -538,12 +575,14 @@ interface WorkbookCardProps {
   onRescan: () => void;
   onReloadData: () => void;
   onUpdateFolder: (folderName: string) => void;
+  onShareToFolder: () => void;
+  isSharing?: boolean;
   jobProgress?: { message: string, percent: number };
 }
 
 function WorkbookCard({
   workbook, allWorkbooks, isExpanded, questions, questionImages,
-  pairingMode, onToggleExpand, onDelete, onStartPairing, onCancelPairing, onPairWith, onResumeAnalysis, onCancelAnalysis, onRescan, onReloadData, onUpdateFolder, jobProgress
+  pairingMode, onToggleExpand, onDelete, onStartPairing, onCancelPairing, onPairWith, onResumeAnalysis, onCancelAnalysis, onRescan, onReloadData, onUpdateFolder, onShareToFolder, isSharing, jobProgress
 }: WorkbookCardProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isEditingFolder, setIsEditingFolder] = useState(false);
@@ -718,6 +757,14 @@ function WorkbookCard({
             </button>
           )}
           <button
+            onClick={(e) => { e.stopPropagation(); onShareToFolder(); }}
+            disabled={isSharing}
+            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-500/10 rounded-md transition-colors disabled:opacity-40"
+            title="공유 폴더로 문제집 공유 (.odapbk)"
+          >
+            {isSharing ? <Loader2 size={14} className="animate-spin text-indigo-500" /> : <Share2 size={14} />}
+          </button>
+          <button
             onClick={(e) => { e.stopPropagation(); onDelete(); }}
             className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-md transition-colors"
             title="삭제"
@@ -866,9 +913,19 @@ function WorkbookCard({
                   title="클릭하여 그림판으로 열기"
                 >
                   <div className="flex items-center justify-between mb-1 pr-6">
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] font-bold text-red-400">#{q.number.replace(/^P\d+[_ \-]/, '')}</span>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className="text-[10px] font-bold text-red-400">#{q.number.replace(/^(?:P\d+[_ \-])+/, '')}</span>
                       <span className="text-[9px] text-slate-500">p.{q.page}</span>
+                      {q.sharedContextImagePath && (
+                        <span className="text-[8px] px-1 py-0.2 rounded bg-indigo-100 text-indigo-700 font-semibold" title={q.sharedContextLabel || '공통 보기 연결됨'}>
+                          공통보기
+                        </span>
+                      )}
+                      {q.hasGraph && (
+                        <span className="text-[8px] px-1 py-0.2 rounded bg-emerald-100 text-emerald-700 font-semibold">
+                          그래프
+                        </span>
+                      )}
                     </div>
                   </div>
                   {workbook.type === 'teacher_quick' ? (

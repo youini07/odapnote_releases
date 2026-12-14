@@ -16,6 +16,13 @@ import { createPdfIndex, extractAndCropQuestions, activeAnalyses } from './pdfAn
 import * as exporter from './exporter.js';
 import { generateOdapNoteFiles } from './exporter.js';
 import { exportWorkbook, importWorkbook } from './libraryManager.js';
+import {
+  ensureSharedFolderReady,
+  shareWorkbookToFolder,
+  listSharedWorkbooks,
+  importSharedWorkbook,
+  shareOdapNoteToFolder,
+} from './sharedFolder.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -455,11 +462,30 @@ ipcMain.handle('generate-odap-note', async (event, studentId: string, workbookId
     };
     database.addOdapNoteRecord(studentId, record);
 
+    // 설정에서 공유 폴더 자동 저장이 켜져 있으면 오답노트 PDF를 공유 폴더로 안전 복사
+    let sharedNotePath: string | null = null;
+    let sharedError: string | undefined;
+    try {
+      const appSettings = database.getAppSettings();
+      if (appSettings.autoShareOdapNotes && appSettings.sharedFolderPath) {
+        const shareRes = shareOdapNoteToFolder(result.notePath, result.answerPath, student.name);
+        if (shareRes.success) {
+          sharedNotePath = shareRes.copiedNotePath || null;
+        } else {
+          sharedError = shareRes.error;
+        }
+      }
+    } catch (shareErr: any) {
+      sharedError = shareErr?.message || String(shareErr);
+    }
+
     return {
       success: true,
       record,
       notePath: result.notePath,
       answerPath: result.answerPath,
+      sharedNotePath,
+      sharedError,
     };
   } catch (error: any) {
     console.error('[Main] 오답노트 생성 실패:', error);
@@ -620,6 +646,51 @@ ipcMain.handle('select-image-file', async () => {
     return result.filePaths[0];
   }
   return null;
+});
+
+// ====== 공유 폴더 연동 IPC ======
+
+ipcMain.handle('select-shared-folder', async () => {
+  if (!mainWindow) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openDirectory'],
+    title: '문제집·오답노트 공유 폴더 선택 (OneDrive / NAS / 네트워크 폴더)',
+  });
+  if (!result.canceled && result.filePaths.length > 0) {
+    return result.filePaths[0];
+  }
+  return null;
+});
+
+ipcMain.handle('list-shared-workbooks', () => {
+  return listSharedWorkbooks();
+});
+
+ipcMain.handle('share-workbook-to-folder', async (event, workbookId: string) => {
+  return shareWorkbookToFolder(workbookId);
+});
+
+ipcMain.handle('import-shared-workbook', async (event, filePath: string) => {
+  return importSharedWorkbook(filePath);
+});
+
+ipcMain.handle('share-odap-note-to-folder', (event, notePath: string, answerPath?: string | null, studentName?: string) => {
+  return shareOdapNoteToFolder(notePath, answerPath, studentName);
+});
+
+ipcMain.handle('open-shared-folder', async (event, subFolder?: 'workbooks' | 'odapnotes') => {
+  const ready = ensureSharedFolderReady();
+  if (!ready.ok || !ready.dirs) {
+    return { success: false, error: ready.error };
+  }
+  const target =
+    subFolder === 'workbooks'
+      ? ready.dirs.workbooksDir
+      : subFolder === 'odapnotes'
+      ? ready.dirs.odapnotesDir
+      : ready.dirs.root;
+  await shell.openPath(target);
+  return { success: true };
 });
 
 // ====== 설정 IPC ======
