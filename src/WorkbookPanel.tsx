@@ -352,8 +352,8 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
   return (
     <div className="p-6 space-y-6">
       {/* 상단: PDF 업로드 영역 */}
-      <div className="bg-white shadow-sm border border-slate-100 rounded-xl border border-slate-200 p-6">
-        <div className="flex items-center justify-between mb-4">
+      <div className="bg-white shadow-sm border border-slate-200 rounded-xl p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
             <Upload size={20} className="text-indigo-600" />
             PDF 문제집 분석
@@ -361,14 +361,14 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowCloudModal(true)}
-              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 shadow-sm"
+              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 shadow-sm shadow-indigo-600/15 whitespace-nowrap shrink-0"
             >
               <Cloud size={14} />
               공유 서버 라이브러리
             </button>
             <button
               onClick={() => setShowSharedModal(true)}
-              className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5"
+              className="px-3.5 py-2 bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <FolderSync size={14} />
               공유 폴더함
@@ -383,13 +383,14 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
             <div className="flex gap-2">
               <button
                 onClick={() => setSelectedType('student')}
-                className={`px-4 py-2 text-sm font-medium rounded-lg transition-all whitespace-nowrap ${
+                className={`px-4 py-2 text-sm rounded-lg transition-all whitespace-nowrap flex items-center gap-1.5 ${
                   selectedType === 'student'
-                    ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-                    : 'bg-slate-50 text-slate-500 border border-slate-200 hover:text-slate-800'
+                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-300 ring-1 ring-indigo-500/15 font-semibold shadow-xs'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-800 font-medium'
                 }`}
               >
-                📘 학생용 (문제)
+                <BookOpen size={14} className={selectedType === 'student' ? 'text-indigo-600' : 'text-slate-400'} />
+                학생용 (문제)
               </button>
               <div className="relative">
                 <button
@@ -401,35 +402,36 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
                       setShowTeacherDropdown(!showTeacherDropdown);
                     }
                   }}
-                  className={`px-4 py-2 text-sm font-medium rounded-lg transition-all whitespace-nowrap flex items-center gap-1 ${
+                  className={`px-4 py-2 text-sm rounded-lg transition-all whitespace-nowrap flex items-center gap-1.5 ${
                     selectedType === 'teacher' || selectedType === 'teacher_quick'
-                      ? 'bg-orange-500/20 text-orange-500 border border-orange-500/30'
-                      : 'bg-slate-50 text-slate-500 border border-slate-200 hover:text-slate-800'
+                      ? 'bg-amber-50 text-amber-800 border border-amber-300 ring-1 ring-amber-500/15 font-semibold shadow-xs'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-800 font-medium'
                   }`}
                 >
-                  {selectedType === 'teacher_quick' ? '⚡ 교사용 (빠른정답)' : '📝 교사용 (풀이형)'}
+                  <FileText size={14} className={(selectedType === 'teacher' || selectedType === 'teacher_quick') ? 'text-amber-600' : 'text-slate-400'} />
+                  {selectedType === 'teacher_quick' ? '교사용 (빠른정답)' : '교사용 (풀이형)'}
                   <ChevronDown size={14} className={`transition-transform ${showTeacherDropdown ? 'rotate-180' : ''}`} />
                 </button>
                 
                 {showTeacherDropdown && (
-                  <div className="absolute top-full left-0 mt-2 w-48 bg-white border border-slate-200 rounded-lg shadow-xl z-20 py-1 overflow-hidden">
+                  <div className="absolute top-full left-0 mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-xl z-20 py-1 overflow-hidden">
                     <button 
-                      className={`w-full text-left px-4 py-2.5 text-sm transition-colors ${selectedType === 'teacher' ? 'bg-orange-50/50 text-orange-600 font-medium' : 'text-slate-700 hover:bg-slate-50'}`}
+                      className={`w-full text-left px-4 py-2.5 text-sm transition-colors ${selectedType === 'teacher' ? 'bg-amber-50 text-amber-800 font-semibold' : 'text-slate-700 hover:bg-slate-50'}`}
                       onClick={() => { 
                         setSelectedType('teacher'); 
                         setShowTeacherDropdown(false); 
                       }}
                     >
-                      📝 교사용 (풀이형)
+                      교사용 (풀이형)
                     </button>
                     <button 
-                      className={`w-full text-left px-4 py-2.5 text-sm transition-colors ${selectedType === 'teacher_quick' ? 'bg-orange-50/50 text-orange-600 font-medium' : 'text-slate-700 hover:bg-slate-50'}`}
+                      className={`w-full text-left px-4 py-2.5 text-sm transition-colors ${selectedType === 'teacher_quick' ? 'bg-amber-50 text-amber-800 font-semibold' : 'text-slate-700 hover:bg-slate-50'}`}
                       onClick={() => { 
                         setSelectedType('teacher_quick'); 
                         setShowTeacherDropdown(false); 
                       }}
                     >
-                      ⚡ 교사용 (빠른정답)
+                      교사용 (빠른정답)
                     </button>
                   </div>
                 )}
@@ -457,16 +459,16 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
                   value={analyzeStartPage}
                   onChange={(e) => setAnalyzeStartPage(e.target.value)}
                   placeholder="시작"
-                  className="px-3 py-2 text-sm bg-slate-50 text-slate-700 border border-slate-200 rounded-lg placeholder-slate-500 focus:outline-none focus:border-indigo-500/50 w-20 text-center"
+                  className="px-3 py-2 text-sm bg-slate-50 text-slate-700 border border-slate-200 rounded-lg placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-500 w-20 text-center"
                 />
-                <span className="text-slate-500">~</span>
+                <span className="text-slate-400">~</span>
                 <input
                   type="number"
                   min="1"
                   value={analyzeEndPage}
                   onChange={(e) => setAnalyzeEndPage(e.target.value)}
                   placeholder="끝"
-                  className="px-3 py-2 text-sm bg-slate-50 text-slate-700 border border-slate-200 rounded-lg placeholder-slate-500 focus:outline-none focus:border-indigo-500/50 w-20 text-center"
+                  className="px-3 py-2 text-sm bg-slate-50 text-slate-700 border border-slate-200 rounded-lg placeholder-slate-400 focus:bg-white focus:outline-none focus:border-indigo-500 w-20 text-center"
                 />
               </div>
             </div>
@@ -479,10 +481,14 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
               <label className="text-xs text-slate-500 font-medium">문제집 파일</label>
               <button
                 onClick={handleSelectFile}
-                className="px-4 py-2 bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-700 text-sm font-medium rounded-lg transition-colors flex items-center gap-2 max-w-[200px]"
+                className={`px-4 py-2 border text-sm font-medium rounded-lg transition-colors flex items-center gap-2 max-w-[200px] whitespace-nowrap ${
+                  selectedFile
+                    ? 'bg-indigo-50/70 border-indigo-300 text-indigo-700 font-semibold'
+                    : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700 shadow-xs'
+                }`}
                 title={selectedFile || 'PDF 파일 선택'}
               >
-                <Upload size={16} className="text-blue-400" />
+                <Upload size={15} className="text-indigo-500 shrink-0" />
                 <span className="truncate">{selectedFile ? selectedFile.split('\\').pop() : 'PDF 첨부'}</span>
               </button>
             </div>
@@ -491,7 +497,7 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
             <button
               onClick={handleAnalyzePdf}
               disabled={!selectedFile}
-              className="px-6 py-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold rounded-lg shadow-lg shadow-indigo-500/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 whitespace-nowrap"
+              className="px-6 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-semibold rounded-lg shadow-sm shadow-indigo-500/20 transition-all disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed flex items-center gap-2 whitespace-nowrap"
             >
               <Search size={16} />
               분석 시작
@@ -501,9 +507,9 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
 
         {/* 에러 메시지 */}
         {errorMsg && (
-          <div className="mt-4 bg-red-500/10 border border-red-500/30 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle size={16} className="text-red-400 shrink-0 mt-0.5" />
-            <p className="text-sm text-red-400">{errorMsg}</p>
+          <div className="mt-4 bg-rose-50 border border-rose-200 rounded-xl p-3 flex items-start gap-2">
+            <AlertCircle size={16} className="text-rose-500 shrink-0 mt-0.5" />
+            <p className="text-sm text-rose-700">{errorMsg}</p>
           </div>
         )}
       </div>
@@ -542,9 +548,9 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
 
       {/* 삭제 확인 모달 */}
       {workbookToDelete && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-6 max-w-md w-full shadow-2xl">
-            <div className="flex items-center gap-3 text-red-400 mb-4">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-md w-full shadow-2xl">
+            <div className="flex items-center gap-3 text-rose-600 mb-4">
               <AlertCircle size={24} />
               <h3 className="text-lg font-bold text-slate-800">문제집 삭제 경고</h3>
             </div>
@@ -552,7 +558,7 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
             <p className="text-sm text-slate-600 mb-2">
               <span className="font-bold text-slate-800">{workbookToDelete.name}</span> 문제집을 정말로 삭제하시겠습니까?
             </p>
-            <p className="text-xs text-red-400/90 bg-red-500/10 border border-red-500/20 p-3 rounded-lg mb-5 leading-relaxed">
+            <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 p-3 rounded-xl mb-5 leading-relaxed">
               사전에 추출된 <strong>모든 문제 이미지 파일들이 함께 영구 삭제</strong>되며, 복구할 수 없습니다. 계속 진행하시려면 아래에 <strong>'삭제'</strong>라고 입력해 주세요.
             </p>
 
@@ -561,21 +567,21 @@ export default function WorkbookPanel({ authToken = '' }: { authToken?: string }
               value={deleteInput}
               onChange={(e) => setDeleteInput(e.target.value)}
               placeholder="삭제"
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-800 mb-5 focus:outline-none focus:border-red-500 transition-colors"
+              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-800 mb-5 focus:bg-white focus:outline-none focus:border-rose-500 transition-colors"
               autoFocus
             />
 
             <div className="flex items-center justify-end gap-2">
               <button
                 onClick={() => setWorkbookToDelete(null)}
-                className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-800 bg-slate-50 hover:bg-slate-100 rounded-lg transition-colors"
+                className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
               >
                 취소
               </button>
               <button
                 onClick={confirmDelete}
                 disabled={deleteInput.trim() !== '삭제'}
-                className="px-4 py-2 text-sm font-bold text-slate-800 bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors"
+                className="px-4 py-2 text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg shadow-sm transition-colors"
               >
                 영구 삭제
               </button>
@@ -652,7 +658,7 @@ function WorkbookCard({
   const isPairingTarget = pairingMode && pairingMode !== workbook.id
     && allWorkbooks.find(w => w.id === pairingMode)?.type !== workbook.type;
 
-  const typeColor = workbook.type === 'student' ? 'blue' : 'orange';
+  const isStudent = workbook.type === 'student';
 
   const scrollToPage = (pageNum: number) => {
     const firstQ = questions.find(q => q.page === pageNum);
@@ -662,7 +668,7 @@ function WorkbookCard({
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         // highlight briefly
         el.style.transition = 'box-shadow 0.3s';
-        el.style.boxShadow = '0 0 0 3px #10b981';
+        el.style.boxShadow = '0 0 0 3px #4f46e5';
         setTimeout(() => { el.style.boxShadow = 'none'; }, 1500);
       } else {
         alert(`${pageNum}페이지를 찾을 수 없습니다.`);
@@ -673,30 +679,34 @@ function WorkbookCard({
   };
 
   return (
-    <div className={`bg-white shadow-sm border border-slate-100 rounded-lg border transition-all ${
+    <div className={`bg-white shadow-sm rounded-xl border transition-all ${
       isPairingTarget 
-        ? 'border-yellow-500/50 shadow-lg shadow-yellow-500/10 cursor-pointer' 
+        ? 'border-amber-400 ring-2 ring-amber-400/25 cursor-pointer' 
         : 'border-slate-200'
     }`}>
       {/* 카드 헤더 */}
       <div
-        className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50/30 transition-colors"
+        className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50/70 transition-colors rounded-xl"
         onClick={() => isPairingTarget ? onPairWith(workbook.id) : onToggleExpand()}
       >
-        <div className={`w-2 h-2 rounded-full bg-${typeColor}-400`} />
+        <div className={`w-2 h-2 rounded-full shrink-0 ${isStudent ? 'bg-indigo-500' : 'bg-amber-500'}`} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-sm text-slate-800 truncate">{workbook.name}</span>
-            <span className={`text-[10px] px-1.5 py-0.5 rounded bg-${typeColor}-500/15 text-${typeColor}-400 font-medium`}>
-              {workbook.type === 'student' ? '학생용' : '교사용'}
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${
+              isStudent
+                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200'
+            }`}>
+              {isStudent ? '학생용' : '교사용'}
             </span>
             {workbook.status === 'paused' && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-400 font-medium border border-yellow-500/20">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold border border-amber-200">
                 {workbook.lastAnalyzedPage ? `일시 중지됨 (${workbook.lastAnalyzedPage}p 완료)` : '일시 중지됨'}
               </span>
             )}
             {workbook.status === 'analyzing' && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 font-medium border border-indigo-500/20 flex items-center gap-1">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold border border-indigo-200 flex items-center gap-1">
                 <Loader2 size={10} className="animate-spin" />
                 {workbook.lastAnalyzedPage ? `분석 중 (${workbook.lastAnalyzedPage}p)` : '분석 준비 중...'}
               </span>
@@ -709,7 +719,7 @@ function WorkbookCard({
             {paired && (
               <>
                 <span>·</span>
-                <span className="flex items-center gap-1 text-indigo-500">
+                <span className="flex items-center gap-1 text-indigo-600 font-medium">
                   <Link size={10} />
                   {paired.name} 매칭됨
                 </span>
@@ -721,13 +731,13 @@ function WorkbookCard({
         {/* 버튼들 */}
         <div className="flex items-center gap-1 shrink-0">
           {isEditingFolder ? (
-            <div className="flex items-center gap-1 bg-slate-50 rounded p-1" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-1" onClick={e => e.stopPropagation()}>
               <input 
                 type="text" 
                 value={editFolderInput} 
                 onChange={e => setEditFolderInput(e.target.value)} 
                 placeholder="폴더명"
-                className="w-24 px-1.5 py-0.5 text-xs bg-white border border-slate-200 rounded text-slate-800 focus:outline-none"
+                className="w-24 px-1.5 py-0.5 text-xs bg-white border border-slate-200 rounded text-slate-800 focus:outline-none focus:border-indigo-500"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     onUpdateFolder(editFolderInput);
@@ -738,17 +748,17 @@ function WorkbookCard({
                 }}
                 autoFocus
               />
-              <button onClick={() => { onUpdateFolder(editFolderInput); setIsEditingFolder(false); }} className="p-1 text-indigo-600 hover:bg-indigo-500/20 rounded">
+              <button onClick={() => { onUpdateFolder(editFolderInput); setIsEditingFolder(false); }} className="p-1 text-indigo-600 hover:bg-indigo-100 rounded">
                 <Save size={12} />
               </button>
-              <button onClick={() => setIsEditingFolder(false)} className="p-1 text-slate-500 hover:bg-slate-100 rounded">
+              <button onClick={() => setIsEditingFolder(false)} className="p-1 text-slate-500 hover:bg-slate-200 rounded">
                 <X size={12} />
               </button>
             </div>
           ) : (
             <button
               onClick={(e) => { e.stopPropagation(); setEditFolderInput(workbook.folderName || ''); setIsEditingFolder(true); }}
-              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-500/10 rounded-md transition-colors"
+              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
               title="폴더명 수정"
             >
               <FolderOpen size={14} />
@@ -758,7 +768,7 @@ function WorkbookCard({
           {!paired && !pairingMode && (
             <button
               onClick={(e) => { e.stopPropagation(); onStartPairing(); }}
-              className="p-1.5 text-slate-500 hover:text-yellow-400 hover:bg-yellow-500/10 rounded-md transition-colors"
+              className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-md transition-colors"
               title="답안지 매칭"
             >
               <Link size={14} />
@@ -767,7 +777,7 @@ function WorkbookCard({
           {pairingMode === workbook.id && (
             <button
               onClick={(e) => { e.stopPropagation(); onCancelPairing(); }}
-              className="px-2 py-1 text-[11px] text-yellow-400 bg-yellow-500/10 rounded border border-yellow-500/30"
+              className="px-2 py-1 text-[11px] font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-md border border-amber-200 whitespace-nowrap"
             >
               매칭 취소
             </button>
@@ -775,7 +785,7 @@ function WorkbookCard({
           {workbook.status !== 'completed' && !pairingMode && workbook.status !== 'analyzing' && (
             <button
               onClick={(e) => { e.stopPropagation(); onResumeAnalysis(); }}
-              className="px-2 py-1 text-[11px] text-indigo-600 bg-indigo-500/10 hover:bg-indigo-500/20 rounded border border-indigo-500/30 transition-colors"
+              className="px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md border border-indigo-200 transition-colors whitespace-nowrap"
             >
               이어서 분석
             </button>
@@ -783,7 +793,7 @@ function WorkbookCard({
           {workbook.status === 'analyzing' && (
             <button
               onClick={(e) => { e.stopPropagation(); onCancelAnalysis(); }}
-              className="px-2 py-1 text-[11px] text-red-400 bg-red-500/10 hover:bg-red-500/20 rounded border border-red-500/30 transition-colors"
+              className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-md border border-rose-200 transition-colors whitespace-nowrap"
             >
               분석 정지
             </button>
@@ -791,7 +801,7 @@ function WorkbookCard({
           {workbook.status === 'completed' && (
             <button
               onClick={(e) => { e.stopPropagation(); onUploadToCloud(); }}
-              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-500/10 rounded-md transition-colors"
+              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
               title="공유 서버에 업로드"
             >
               <CloudUpload size={14} />
@@ -800,19 +810,19 @@ function WorkbookCard({
           <button
             onClick={(e) => { e.stopPropagation(); onShareToFolder(); }}
             disabled={isSharing}
-            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-500/10 rounded-md transition-colors disabled:opacity-40"
+            className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors disabled:opacity-40"
             title="공유 폴더로 문제집 공유 (.odapbk)"
           >
             {isSharing ? <Loader2 size={14} className="animate-spin text-indigo-500" /> : <Share2 size={14} />}
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); onDelete(); }}
-            className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-md transition-colors"
+            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
             title="삭제"
           >
             <Trash2 size={14} />
           </button>
-          {isExpanded ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
+          {isExpanded ? <ChevronUp size={16} className="text-slate-400" /> : <ChevronDown size={16} className="text-slate-400" />}
         </div>
       </div>
 
@@ -824,11 +834,11 @@ function WorkbookCard({
               <Loader2 size={10} className="animate-spin text-indigo-600" />
               {jobProgress.message}
             </span>
-            <span className="text-indigo-600 font-medium">{Math.round(jobProgress.percent)}%</span>
+            <span className="text-indigo-600 font-semibold">{Math.round(jobProgress.percent)}%</span>
           </div>
-          <div className="w-full h-1.5 bg-slate-50 rounded-full overflow-hidden">
+          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-indigo-600 to-purple-500 transition-all duration-500"
+              className="h-full bg-gradient-to-r from-indigo-600 to-violet-500 transition-all duration-500"
               style={{ width: `${jobProgress.percent}%` }}
             />
           </div>
@@ -838,7 +848,7 @@ function WorkbookCard({
       {/* 매칭 안내 */}
       {isPairingTarget && (
         <div className="px-4 pb-2">
-          <div className="text-xs text-yellow-400 bg-yellow-500/10 px-3 py-1.5 rounded border border-yellow-500/20">
+          <div className="text-xs font-medium text-amber-800 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200">
             클릭하여 이 문제집과 매칭
           </div>
         </div>
@@ -846,7 +856,7 @@ function WorkbookCard({
 
       {/* 확장 영역: 문제 미리보기 */}
       {isExpanded && (
-        <div className="px-4 pb-4 border-t border-slate-800/50">
+        <div className="px-4 pb-4 border-t border-slate-200">
           {(() => {
             // 연속된 문제 번호에서 누락된 번호 계산
             const nums = questions.map(q => {
@@ -881,39 +891,39 @@ function WorkbookCard({
             return (
               <>
                 <div className="my-3">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs text-slate-500">
-                      문제 미리보기 (전체 {questions.length}개{missingNumbers.length > 0 && <span className="text-red-400"> / 예상 {expectedTotal}개</span>})
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <span className="text-xs text-slate-600 font-medium">
+                      문제 미리보기 (전체 {questions.length}개{missingNumbers.length > 0 && <span className="text-rose-600 font-semibold"> / 예상 {expectedTotal}개</span>})
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {selectedIds.size > 0 && (
                         <button
                           onClick={(e) => { e.stopPropagation(); handleDeleteSelected(); }}
-                          className="text-[10px] text-red-400 bg-red-500/10 border border-red-500/30 px-2 py-1 rounded hover:bg-red-500/20 flex items-center gap-1 transition-colors font-semibold"
+                          className="text-[11px] text-rose-600 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-md hover:bg-rose-100 flex items-center gap-1 transition-colors font-semibold whitespace-nowrap"
                         >
-                          <Trash2 size={10} />
+                          <Trash2 size={11} />
                           선택 삭제 ({selectedIds.size})
                         </button>
                       )}
                       <button
                         onClick={(e) => { e.stopPropagation(); onRescan(); }}
-                        className="text-[10px] text-blue-400 bg-blue-500/10 border border-blue-500/30 px-2 py-1 rounded hover:bg-blue-500/20 flex items-center gap-1 transition-colors"
+                        className="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-md hover:bg-indigo-100 flex items-center gap-1 transition-colors font-semibold whitespace-nowrap"
                         title="폴더에 직접 넣은 이미지 스캔"
                       >
-                        <RefreshCw size={10} />
+                        <RefreshCw size={11} />
                         폴더 수동 스캔
                       </button>
-                      <span className="text-[10px] text-indigo-500 bg-indigo-500/10 px-2 py-1 rounded">
+                      <span className="text-[11px] text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">
                         이미지를 클릭하면 그림판에서 수정할 수 있습니다
                       </span>
                     </div>
                   </div>
                   {missingNumbers.length > 0 && (
-                    <div className="mt-2 p-2 bg-red-500/10 border border-red-500/30 rounded-lg">
-                      <span className="text-[11px] text-red-400 font-semibold">
+                    <div className="mt-2 p-2.5 bg-rose-50 border border-rose-200 rounded-lg">
+                      <span className="text-[11px] text-rose-700 font-semibold">
                         ⚠ 누락 {missingNumbers.length}개:
                       </span>
-                      <span className="text-[10px] text-red-300 ml-1.5">
+                      <span className="text-[11px] text-rose-600 ml-1.5">
                         {missingNumbers.join(', ')}
                       </span>
                     </div>
@@ -934,10 +944,10 @@ function WorkbookCard({
               <div 
                 key={q.id} 
                 id={`wb-${workbook.id}-q-${q.id}`}
-                className={`relative bg-slate-50 rounded-md p-2 border transition-all group ${
+                className={`relative bg-slate-50 rounded-lg p-2 border transition-all group ${
                   selectedIds.has(q.id) 
-                    ? 'border-red-500/50 ring-1 ring-red-500/20' 
-                    : 'border-slate-200/30 hover:border-indigo-600 hover:ring-2 hover:ring-indigo-600/20'
+                    ? 'border-rose-400 ring-1 ring-rose-400/30 bg-rose-50/40' 
+                    : 'border-slate-200 hover:border-indigo-400 hover:ring-2 hover:ring-indigo-500/15'
                 }`}
               >
                 <div className="absolute top-2 right-2 z-10">
@@ -945,7 +955,7 @@ function WorkbookCard({
                     type="checkbox"
                     checked={selectedIds.has(q.id)}
                     onChange={() => toggleSelect(q.id)}
-                    className="w-4 h-4 rounded border-slate-300 bg-slate-50 text-red-500 focus:ring-red-500/50 cursor-pointer"
+                    className="w-4 h-4 rounded border-slate-300 bg-white text-indigo-600 focus:ring-indigo-500/50 cursor-pointer accent-indigo-600"
                   />
                 </div>
                 <div 
@@ -955,15 +965,15 @@ function WorkbookCard({
                 >
                   <div className="flex items-center justify-between mb-1 pr-6">
                     <div className="flex items-center gap-1 flex-wrap">
-                      <span className="text-[10px] font-bold text-red-400">#{q.number.replace(/^(?:P\d+[_ \-])+/, '')}</span>
+                      <span className="text-[10px] font-bold text-indigo-600">#{q.number.replace(/^(?:P\d+[_ \-])+/, '')}</span>
                       <span className="text-[9px] text-slate-500">p.{q.page}</span>
                       {q.sharedContextImagePath && (
-                        <span className="text-[8px] px-1 py-0.2 rounded bg-indigo-100 text-indigo-700 font-semibold" title={q.sharedContextLabel || '공통 보기 연결됨'}>
+                        <span className="text-[8px] px-1 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold" title={q.sharedContextLabel || '공통 보기 연결됨'}>
                           공통보기
                         </span>
                       )}
                       {q.hasGraph && (
-                        <span className="text-[8px] px-1 py-0.2 rounded bg-emerald-100 text-emerald-700 font-semibold">
+                        <span className="text-[8px] px-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
                           그래프
                         </span>
                       )}

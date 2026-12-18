@@ -248,7 +248,7 @@ export default function OdapNotePanel() {
   return (
     <div className="p-6 space-y-6 h-full overflow-y-auto">
       {/* 상단: 입력 영역 */}
-      <div className="bg-white shadow-sm border border-slate-100 rounded-xl border border-slate-200 p-6">
+      <div className="bg-white shadow-sm border border-slate-200 rounded-xl p-6">
         <h2 className="text-lg font-bold text-slate-800 mb-5 flex items-center gap-2">
           <FileText size={20} className="text-indigo-600" />
           오답노트 생성
@@ -300,9 +300,9 @@ export default function OdapNotePanel() {
             <button
               onClick={handlePreview}
               disabled={!selectedWorkbookId || inputNumbers.length === 0}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40"
+              className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-sm font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
             >
-              <Eye size={14} />
+              <Eye size={14} className="text-indigo-500" />
               미리보기
             </button>
           </div>
@@ -315,7 +315,7 @@ export default function OdapNotePanel() {
               </span>
             )}
             {missingNumbers.length > 0 && (
-              <span className="text-yellow-400 flex items-center gap-1">
+              <span className="text-amber-600 font-medium flex items-center gap-1">
                 <AlertCircle size={10} />
                 문제집에 없는 번호: {missingNumbers.join(', ')}
               </span>
@@ -330,7 +330,7 @@ export default function OdapNotePanel() {
               type="checkbox"
               checked={includeAnswers}
               onChange={(e) => setIncludeAnswers(e.target.checked)}
-              className="w-4 h-4 rounded bg-slate-50 border-slate-300 text-indigo-500 focus:ring-indigo-500"
+              className="w-4 h-4 rounded bg-white border-slate-300 text-indigo-600 focus:ring-indigo-500 accent-indigo-600"
             />
             답안지도 함께 생성
           </label>
@@ -338,7 +338,7 @@ export default function OdapNotePanel() {
           <button
             onClick={handleGenerate}
             disabled={isGenerating || !selectedStudentId || !selectedWorkbookId || inputNumbers.length === 0}
-            className="px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold rounded-lg shadow-lg shadow-indigo-500/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 text-sm"
+            className="px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold rounded-lg shadow-sm shadow-indigo-500/20 transition-all disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed flex items-center gap-2 text-sm whitespace-nowrap"
           >
             {isGenerating ? (
               <>
@@ -364,57 +364,57 @@ export default function OdapNotePanel() {
 
       {/* 결과 알림 */}
       {result && (
-        <div className={`rounded-xl border p-4 flex items-start gap-3 ${
+        <div className={`rounded-xl border p-4 flex flex-wrap items-start gap-3 ${
           result.success
-            ? 'bg-indigo-500/10 border-indigo-500/30'
-            : 'bg-red-500/10 border-red-500/30'
+            ? 'bg-indigo-50/70 border-indigo-200'
+            : 'bg-rose-50 border-rose-200'
         }`}>
           {result.success ? (
             <CheckCircle2 size={20} className="text-indigo-600 shrink-0 mt-0.5" />
           ) : (
-            <AlertCircle size={20} className="text-red-400 shrink-0 mt-0.5" />
+            <AlertCircle size={20} className="text-rose-600 shrink-0 mt-0.5" />
           )}
-          <div className="flex-1">
+          <div className="flex-1 min-w-[200px]">
             {result.success ? (
               <>
-                <div className="text-sm font-semibold text-indigo-600 mb-1">
+                <div className="text-sm font-bold text-indigo-800 mb-1">
                   오답노트가 성공적으로 생성되었습니다!
                 </div>
-                <div className="text-xs text-indigo-500/80">
+                <div className="text-xs text-indigo-700/80">
                   {result.name}
                 </div>
                 {result.sharedNotePath && (
-                  <div className="text-[11px] text-emerald-600 mt-1">
+                  <div className="text-[11px] text-emerald-700 mt-1 font-medium">
                     ✓ 공유 폴더에도 자동 저장됨: {result.sharedNotePath}
                   </div>
                 )}
                 {result.sharedError && (
-                  <div className="text-[11px] text-amber-600 mt-1">
+                  <div className="text-[11px] text-amber-700 mt-1 font-medium">
                     ⚠ 공유 폴더 자동 저장 실패 (로컬 PDF는 정상 생성됨): {result.sharedError}
                   </div>
                 )}
               </>
             ) : (
               <>
-                <div className="text-sm font-semibold text-red-300 mb-1">생성 실패</div>
-                <div className="text-xs text-red-400">{result.error}</div>
+                <div className="text-sm font-bold text-rose-700 mb-1">생성 실패</div>
+                <div className="text-xs text-rose-600">{result.error}</div>
               </>
             )}
           </div>
           {result.success && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {result.notePath && (
                 <>
                   <button
                     onClick={() => window.electronAPI.openExternal(result.notePath!)}
-                    className="px-3 py-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg flex items-center gap-1 transition-colors"
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg flex items-center gap-1 transition-colors shadow-xs whitespace-nowrap"
                   >
                     <Download size={12} />
                     열기
                   </button>
                   <button
                     onClick={() => window.electronAPI.printOdapNote(result.notePath!)}
-                    className="px-3 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 rounded-lg flex items-center gap-1 transition-colors"
+                    className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-200 rounded-lg flex items-center gap-1 transition-colors whitespace-nowrap"
                   >
                     <Printer size={12} />
                     프린트
@@ -432,9 +432,9 @@ export default function OdapNotePanel() {
                         alert(`공유 실패: ${shareRes.error}`);
                       }
                     }}
-                    className="px-3 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 rounded-lg flex items-center gap-1 transition-colors"
+                    className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-1 transition-colors whitespace-nowrap"
                   >
-                    <Share2 size={12} />
+                    <Share2 size={12} className="text-indigo-500" />
                     공유 폴더로
                   </button>
                 </>
@@ -442,7 +442,7 @@ export default function OdapNotePanel() {
               {result.answerPath && (
                 <button
                   onClick={() => window.electronAPI.openExternal(result.answerPath!)}
-                  className="px-3 py-1.5 text-xs font-medium text-orange-400 bg-orange-500/10 hover:bg-orange-500/20 border border-orange-500/30 rounded-lg flex items-center gap-1 transition-colors"
+                  className="px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg flex items-center gap-1 transition-colors whitespace-nowrap"
                 >
                   <FileText size={12} />
                   답안지
@@ -455,10 +455,10 @@ export default function OdapNotePanel() {
 
       {/* 미리보기 영역 (2×2 그리드) */}
       {previewQuestions.length > 0 && (
-        <div className="bg-white shadow-sm border border-slate-100 rounded-xl border border-slate-200 p-5">
+        <div className="bg-white shadow-sm border border-slate-200 rounded-xl p-5">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-              <Eye size={16} className="text-blue-400" />
+              <Eye size={16} className="text-indigo-600" />
               오답노트 미리보기
               <span className="text-slate-500 font-normal">({previewQuestions.length}문제)</span>
             </h3>
@@ -532,7 +532,7 @@ export default function OdapNotePanel() {
 
       {/* 전체 문제 갤러리 뷰 */}
       {selectedWorkbookId && allQuestions.length > 0 && (
-        <div className="bg-white shadow-sm border border-slate-100 rounded-xl border border-slate-200 p-5 mt-6">
+        <div className="bg-white shadow-sm border border-slate-200 rounded-xl p-5 mt-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-2">
               <BookOpen size={16} className="text-indigo-600" />
@@ -542,11 +542,11 @@ export default function OdapNotePanel() {
             <PageSearchInput onSearch={scrollToPage} />
           </div>
           
-          <div className="text-[11px] text-indigo-500 bg-indigo-500/10 px-3 py-2 rounded mb-4 inline-block">
+          <div className="text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-100 px-3 py-2 rounded-lg mb-4 inline-block">
             문제를 클릭하면 오답노트 문제번호에 자동으로 추가/취소됩니다.
           </div>
 
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-4 gap-2.5">
             {[...allQuestions].sort((a, b) => {
               if (a.page !== b.page) return a.page - b.page;
               return a.number.localeCompare(b.number, undefined, { numeric: true, sensitivity: 'base' });
@@ -556,18 +556,18 @@ export default function OdapNotePanel() {
                 <div 
                   key={q.id} 
                   id={`gallery-q-${q.id}`}
-                  className={`relative bg-slate-50 rounded-md p-2 border transition-all cursor-pointer group ${
+                  className={`relative rounded-lg p-2 border transition-all cursor-pointer group ${
                     isSelected 
-                      ? 'border-indigo-500/50 ring-1 ring-indigo-500/50 bg-indigo-500/10' 
-                      : 'border-slate-200/30 hover:border-indigo-600/50'
+                      ? 'border-indigo-500 ring-2 ring-indigo-500/20 bg-indigo-50/40' 
+                      : 'bg-slate-50 border-slate-200 hover:border-indigo-400'
                   }`}
                   onClick={() => toggleQuestionSelection(q.number)}
                 >
                   <div className="absolute top-2 right-2 z-10">
                     <div className={`w-4 h-4 rounded-full border flex items-center justify-center transition-colors ${
-                      isSelected ? 'bg-indigo-500 border-indigo-500' : 'border-slate-300 bg-slate-50'
+                      isSelected ? 'bg-indigo-600 border-indigo-600' : 'border-slate-300 bg-white'
                     }`}>
-                      {isSelected && <CheckCircle2 size={12} className="text-slate-800" />}
+                      {isSelected && <CheckCircle2 size={12} className="text-white" />}
                     </div>
                   </div>
                   <div className="flex flex-col h-full">
@@ -576,10 +576,10 @@ export default function OdapNotePanel() {
                         <span className="text-[10px] font-bold text-indigo-600">#{q.number.replace(/^(?:P\d+[_ \-])+/, '')}</span>
                         <span className="text-[9px] text-slate-500">p.{q.page}</span>
                         {q.sharedContextImagePath && (
-                          <span className="text-[8px] px-1 rounded bg-indigo-100 text-indigo-700 font-semibold">공통보기</span>
+                          <span className="text-[8px] px-1 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">공통보기</span>
                         )}
                         {q.hasGraph && (
-                          <span className="text-[8px] px-1 rounded bg-emerald-100 text-emerald-700 font-semibold">그래프</span>
+                          <span className="text-[8px] px-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">그래프</span>
                         )}
                       </div>
                     </div>

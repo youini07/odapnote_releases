@@ -53,7 +53,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [isWorkbookUnlocked, setIsWorkbookUnlocked] = useState(false);
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [appVersion, setAppVersion] = useState<string>('1.3.0');
+  const [appVersion, setAppVersion] = useState<string>('1.4.1');
 
   useEffect(() => {
     window.electronAPI.getAppSettings().then(setSettings);

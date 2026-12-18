@@ -52,9 +52,9 @@ export default function WorkbookLockGuard({ isUnlocked, onUnlock, authToken = ''
   }
 
   return (
-    <div className="h-full w-full flex items-center justify-center bg-slate-950 p-6 animate-fade-in">
-      <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl p-8 shadow-2xl flex flex-col items-center">
-        <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mb-6 shadow-inner border border-slate-200">
+    <div className="h-full w-full flex items-center justify-center bg-slate-50 p-6 animate-fade-in">
+      <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl p-8 shadow-xl shadow-slate-200/70 flex flex-col items-center">
+        <div className="w-16 h-16 bg-indigo-50 rounded-full flex items-center justify-center mb-6 border border-indigo-100">
           <Lock size={28} className="text-indigo-600" />
         </div>
         <h2 className="text-xl font-bold text-slate-800 mb-2">문제집 관리 탭 잠김</h2>
@@ -72,13 +72,13 @@ export default function WorkbookLockGuard({ isUnlocked, onUnlock, authToken = ''
               }}
               placeholder="비밀번호 입력..."
               autoFocus
-              className="w-full px-4 py-3 bg-slate-950 border border-slate-200 rounded-xl text-center text-slate-800 text-lg tracking-widest focus:outline-none focus:border-indigo-500 transition-colors shadow-inner"
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-center text-slate-800 placeholder:text-slate-400 text-lg tracking-widest focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
             />
-            {errorMsg && <p className="text-red-400 text-xs mt-2 text-center">{errorMsg}</p>}
+            {errorMsg && <p className="text-rose-600 text-xs font-medium mt-2 text-center">{errorMsg}</p>}
           </div>
           <button 
             type="submit"
-            className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-900/20 transition-all active:scale-95"
+            className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm shadow-indigo-600/20 transition-all active:scale-95"
           >
             잠금 해제
           </button>

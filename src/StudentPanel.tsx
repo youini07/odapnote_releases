@@ -97,7 +97,7 @@ export default function StudentPanel() {
           </h2>
           <button
             onClick={() => { setShowAddModal(true); setNewName(''); setNewAffiliation(''); setNewSchoolName(''); setNewGrade(''); }}
-            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 shadow-lg shadow-indigo-500/20"
+            className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg transition-colors flex items-center gap-1.5 shadow-sm shadow-indigo-600/15 whitespace-nowrap"
           >
             <UserPlus size={14} />
             추가
@@ -110,18 +110,18 @@ export default function StudentPanel() {
               key={student.id}
               onClick={() => setSelectedStudentId(student.id)}
               className={`
-                group flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-all
+                group flex items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition-all
                 ${selectedStudentId === student.id
-                  ? 'bg-indigo-500/10 border border-indigo-500/20'
-                  : 'bg-white/50 border border-slate-200/30 hover:bg-slate-50'
+                  ? 'bg-indigo-50/90 border border-indigo-200 shadow-xs'
+                  : 'bg-white border border-slate-200/80 hover:bg-slate-50'
                 }
               `}
             >
               {/* 아바타 */}
               <div className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${
                 selectedStudentId === student.id
-                  ? 'bg-indigo-500/20 text-indigo-600'
-                  : 'bg-slate-200/50 text-slate-500'
+                  ? 'bg-indigo-100 text-indigo-700'
+                  : 'bg-slate-100 text-slate-500'
               }`}>
                 {student.name[0]}
               </div>
@@ -142,13 +142,13 @@ export default function StudentPanel() {
               <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
                   onClick={(e) => { e.stopPropagation(); openEditModal(student); }}
-                  className="p-1 text-slate-500 hover:text-blue-400 rounded"
+                  className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
                 >
                   <Edit2 size={12} />
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); handleDeleteStudent(student.id); }}
-                  className="p-1 text-slate-500 hover:text-red-400 rounded"
+                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
                 >
                   <Trash2 size={12} />
                 </button>
@@ -157,7 +157,7 @@ export default function StudentPanel() {
           ))}
 
           {students.length === 0 && (
-            <div className="text-center py-12 text-slate-600 text-sm">
+            <div className="text-center py-12 text-slate-500 text-sm">
               <Users size={32} className="mx-auto mb-2 opacity-30" />
               등록된 학생이 없습니다
             </div>
@@ -166,7 +166,7 @@ export default function StudentPanel() {
       </div>
 
       {/* 오른쪽: 선택된 학생의 오답노트 기록 */}
-      <div className="flex-1 bg-white/50 rounded-xl border border-slate-200 p-5 flex flex-col min-w-0 print:hidden">
+      <div className="flex-1 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col min-w-0 print:hidden">
         {selectedStudent ? (
           <>
             <div className="flex items-center justify-between mb-4">
@@ -211,7 +211,7 @@ export default function StudentPanel() {
       {/* 학생 추가/수정 모달 */}
       {(showAddModal || editingStudent) && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-slate-50 rounded-xl border border-slate-200 w-96 p-6 shadow-2xl">
+          <div className="bg-white rounded-2xl border border-slate-200 w-96 p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-slate-800">
                 {editingStudent ? '학생 정보 수정' : '새 학생 등록'}
@@ -274,14 +274,14 @@ export default function StudentPanel() {
             <div className="flex justify-end gap-2 mt-5">
               <button
                 onClick={() => { setShowAddModal(false); setEditingStudent(null); }}
-                className="px-4 py-2 text-sm text-slate-500 hover:text-slate-800 bg-slate-200 hover:bg-slate-300 rounded-lg transition-colors"
+                className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
               >
                 취소
               </button>
               <button
                 onClick={editingStudent ? handleEditStudent : handleAddStudent}
                 disabled={!newName.trim()}
-                className="px-4 py-2 text-sm text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Save size={14} />
                 {editingStudent ? '수정' : '등록'}
@@ -372,12 +372,12 @@ function OdapNoteRecordCard({ record, studentId, studentName, onDeleted }: { rec
   };
 
   return (
-    <div className="bg-slate-50/60 rounded-lg border border-slate-200/30 px-4 py-3 flex items-center gap-3">
-      <div className="w-8 h-8 rounded-md bg-indigo-500/10 flex items-center justify-center shrink-0">
+    <div className="bg-slate-50/70 rounded-xl border border-slate-200 px-4 py-3 flex items-center gap-3">
+      <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center shrink-0">
         <FileText size={16} className="text-indigo-600" />
       </div>
       <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium text-slate-800 truncate">{record.name}</div>
+        <div className="text-sm font-semibold text-slate-800 truncate">{record.name}</div>
         <div className="flex items-center gap-3 text-[10px] text-slate-500 mt-0.5">
           <span className="flex items-center gap-1">
             <Calendar size={9} />
@@ -399,7 +399,7 @@ function OdapNoteRecordCard({ record, studentId, studentName, onDeleted }: { rec
             <select
               value={layout}
               onChange={(e) => setLayout(Number(e.target.value))}
-              className="px-2 py-1 mr-1 bg-slate-200/50 border border-slate-300 rounded text-xs text-slate-800 focus:outline-none focus:border-indigo-500 cursor-pointer"
+              className="px-2 py-1 mr-1 bg-white border border-slate-200 rounded-md text-xs text-slate-700 focus:outline-none focus:border-indigo-500 cursor-pointer"
             >
               <option value={4}>2×2</option>
               <option value={6}>2×3</option>
@@ -407,14 +407,14 @@ function OdapNoteRecordCard({ record, studentId, studentName, onDeleted }: { rec
             <button
               onClick={handlePrint}
               disabled={isPrinting}
-              className={`p-1.5 text-slate-500 hover:text-blue-400 hover:bg-blue-500/10 rounded-md transition-colors ${isPrinting ? 'opacity-50' : ''}`}
+              className={`p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors ${isPrinting ? 'opacity-50' : ''}`}
               title="프린트"
             >
               <Printer size={14} />
             </button>
             <button
               onClick={handleShowAnswers}
-              className="p-1.5 text-slate-500 hover:text-green-500 hover:bg-green-500/10 rounded-md transition-colors"
+              className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-md transition-colors"
               title="답안지 보기"
             >
               <CheckSquare size={14} />
@@ -429,21 +429,21 @@ function OdapNoteRecordCard({ record, studentId, studentName, onDeleted }: { rec
                   alert(`공유 실패: ${res.error}`);
                 }
               }}
-              className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-500/10 rounded-md transition-colors"
+              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
               title="공유 폴더로 보내기"
             >
               <Share2 size={14} />
             </button>
             <button
               onClick={handleOpenFolder}
-              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-500/10 rounded-md transition-colors"
+              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors"
               title="폴더 열기"
             >
               <FolderOpen size={14} />
             </button>
             <button
               onClick={handleDelete}
-              className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-md transition-colors"
+              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
               title="기록 삭제"
             >
               <Trash2 size={14} />
@@ -515,13 +515,13 @@ function OdapNoteRecordCard({ record, studentId, studentName, onDeleted }: { rec
                     const res = await window.electronAPI.printPreview(html);
                     if (!res.success) alert('미리보기 생성에 실패했습니다: ' + res.error);
                   }}
-                  className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg text-sm font-medium transition-colors flex items-center gap-1"
+                  className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1 whitespace-nowrap"
                 >
-                  <FileText size={14} /> PDF로 미리보기
+                  <FileText size={14} className="text-indigo-500" /> PDF로 미리보기
                 </button>
                 <button
                   onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-lg text-sm font-medium transition-colors flex items-center gap-1"
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold transition-colors flex items-center gap-1 shadow-xs whitespace-nowrap"
                 >
                   <Printer size={14} /> 바로 인쇄
                 </button>

@@ -255,53 +255,54 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
   return (
     <div className="h-full flex flex-col bg-slate-50 relative">
       {/* 헤더 */}
-      <div className="shrink-0 p-6 border-b border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 z-10 shadow-sm relative">
-        <div>
-          <h2 className="text-2xl font-extrabold text-sky-800 tracking-tight flex items-center gap-2">
-            <Book className="text-sky-600" size={26} />
+      <div className="shrink-0 px-6 py-5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-4 z-10 shadow-sm relative">
+        <div className="min-w-0">
+          <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2.5 whitespace-nowrap">
+            <Book className="text-indigo-600 shrink-0" size={25} />
             서재 (Library)
           </h2>
           <p className="text-sm text-slate-500 mt-1">작업 완료된 문제집을 실제 책장처럼 보관하고 세이브 파일로 관리하세요.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
             <input 
               type="text" 
               placeholder="문제집 검색..." 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 pr-4 py-2 w-64 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-sky-500 transition-all"
+              className="pl-9 pr-4 py-2 w-52 xl:w-60 bg-slate-50 focus:bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
             />
           </div>
           <button
             onClick={loadLibrary}
-            className="p-2 text-slate-500 hover:text-sky-700 hover:bg-sky-50 rounded-lg transition-colors"
+            className="p-2 bg-white border border-slate-200 text-slate-500 hover:text-indigo-600 hover:bg-slate-50 rounded-xl transition-colors shrink-0"
             title="새로고침"
           >
-            <RefreshCw size={18} />
+            <RefreshCw size={17} />
           </button>
           <button
             onClick={() => setShowCloudModal(true)}
-            className="flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold rounded-xl shadow-sm transition-all"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm shadow-indigo-600/15 transition-all whitespace-nowrap shrink-0"
           >
-            <Cloud size={16} />
+            <Cloud size={15} />
             공유 서버 라이브러리
           </button>
           <button
             onClick={() => setShowSharedModal(true)}
-            className="flex items-center gap-2 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-sm font-bold rounded-xl transition-all"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-semibold rounded-xl transition-all whitespace-nowrap shrink-0"
           >
-            <FolderSync size={16} />
+            <FolderSync size={15} />
             공유 폴더함
           </button>
           <button 
             onClick={handleImport}
             disabled={actionLoading === 'import'}
-            className="flex items-center gap-2 px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold rounded-xl shadow-sm shadow-sky-200 transition-all disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs sm:text-sm font-semibold rounded-xl shadow-xs transition-all disabled:opacity-50 whitespace-nowrap shrink-0"
+            title="로컬 세이브 파일(.odapbk) 가져오기"
           >
-            {actionLoading === 'import' ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-            가져오기 (Import)
+            {actionLoading === 'import' ? <Loader2 size={15} className="animate-spin text-indigo-600" /> : <Download size={15} className="text-indigo-600" />}
+            가져오기
           </button>
         </div>
       </div>
@@ -314,7 +315,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
       >
         {loading ? (
           <div className="flex flex-col items-center justify-center h-full text-slate-400">
-            <Loader2 size={40} className="animate-spin mb-4 text-sky-600" />
+            <Loader2 size={40} className="animate-spin mb-4 text-indigo-600" />
             <p>서재를 정리하는 중입니다...</p>
           </div>
         ) : (
@@ -375,7 +376,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                     />
                                   ) : (
                                     <div className="w-full h-full bg-slate-50 flex flex-col items-center justify-center text-slate-400">
-                                      <ImageIcon size={24} className="mb-1 text-sky-200" />
+                                      <ImageIcon size={24} className="mb-1 text-indigo-200" />
                                     </div>
                                   )}
                                   {/* 깔끔한 음영 오버레이 */}
@@ -384,7 +385,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                 
                                 {/* 라벨 */}
                                 <div className="absolute top-1.5 right-1.5 flex gap-1 z-20">
-                                  <span className={`px-1.5 py-0.5 text-[8px] font-bold rounded-sm shadow-sm ${ebook.type === 'student' ? 'bg-indigo-600 text-white' : 'bg-emerald-600 text-white'}`}>
+                                  <span className={`px-1.5 py-0.5 text-[8px] font-bold rounded-sm shadow-sm ${ebook.type === 'student' ? 'bg-indigo-600 text-white' : 'bg-amber-600 text-white'}`}>
                                     {ebook.type === 'student' ? '학생용' : '교사용'}
                                   </span>
                                 </div>
@@ -408,7 +409,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                             <div 
                               className={`
                                 relative flex flex-col rounded shadow-[0_35px_25px_-15px_rgba(0,0,0,0.3)] 
-                                w-[220px] h-[310px] ring-4 ring-sky-500 ring-offset-4
+                                w-[220px] h-[310px] ring-4 ring-indigo-500 ring-offset-4
                               `}
                               style={{ background: '#ffffff', border: '1px solid #e2e8f0' }}
                             >
@@ -417,12 +418,12 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                   <img src={expandedBook.coverImage} alt="Cover" className="w-full h-full object-cover" />
                                 ) : (
                                   <div className="w-full h-full bg-slate-50 flex flex-col items-center justify-center text-slate-400">
-                                    <ImageIcon size={32} className="mb-1 text-sky-200" />
+                                    <ImageIcon size={32} className="mb-1 text-indigo-200" />
                                   </div>
                                 )}
                               </div>
                               <div className="absolute top-2 right-2 flex gap-1 z-20">
-                                <span className={`px-2 py-1 text-[10px] font-bold rounded-sm shadow-sm ${expandedBook.type === 'student' ? 'bg-indigo-600 text-white' : 'bg-emerald-600 text-white'}`}>
+                                <span className={`px-2 py-1 text-[10px] font-bold rounded-sm shadow-sm ${expandedBook.type === 'student' ? 'bg-indigo-600 text-white' : 'bg-amber-600 text-white'}`}>
                                   {expandedBook.type === 'student' ? '학생용' : '교사용'}
                                 </span>
                               </div>
@@ -446,7 +447,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                     type="text" 
                                     value={editForm.folderName} 
                                     onChange={e => setEditForm({...editForm, folderName: e.target.value})}
-                                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded text-sm focus:ring-1 focus:ring-sky-500 outline-none"
+                                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
                                   />
                                 </div>
                                 <div className="grid grid-cols-2 gap-3">
@@ -457,7 +458,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                       value={editForm.grade} 
                                       placeholder="예: 고1"
                                       onChange={e => setEditForm({...editForm, grade: e.target.value})}
-                                      className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded text-sm focus:ring-1 focus:ring-sky-500 outline-none"
+                                      className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
                                     />
                                   </div>
                                   <div>
@@ -467,7 +468,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                       value={editForm.publicationYear} 
                                       placeholder="예: 2024"
                                       onChange={e => setEditForm({...editForm, publicationYear: e.target.value})}
-                                      className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded text-sm focus:ring-1 focus:ring-sky-500 outline-none"
+                                      className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
                                     />
                                   </div>
                                 </div>
@@ -477,7 +478,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                     type="text" 
                                     value={editForm.publisher} 
                                     onChange={e => setEditForm({...editForm, publisher: e.target.value})}
-                                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded text-sm focus:ring-1 focus:ring-sky-500 outline-none"
+                                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:bg-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none"
                                   />
                                 </div>
                               </div>
@@ -486,7 +487,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                 <button 
                                   onClick={() => handleUpdateInfo(expandedBook.id)}
                                   disabled={actionLoading === `update_${expandedBook.id}`}
-                                  className="flex-1 flex items-center justify-center gap-2 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded text-sm font-bold transition-colors disabled:opacity-50 shadow-sm"
+                                  className="flex-1 flex items-center justify-center gap-2 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 shadow-sm"
                                 >
                                   {actionLoading === `update_${expandedBook.id}` ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
                                   정보 저장
@@ -500,7 +501,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                 <button 
                                   onClick={() => handleSelectCover(expandedBook.id)}
                                   disabled={actionLoading === `cover_${expandedBook.id}`}
-                                  className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded text-xs font-bold transition-colors disabled:opacity-50 border border-slate-300"
+                                  className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 border border-slate-200 shadow-xs whitespace-nowrap"
                                 >
                                   {actionLoading === `cover_${expandedBook.id}` ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />}
                                   표지 커스텀
@@ -509,7 +510,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                 <button 
                                   onClick={() => handleSelectToc(expandedBook.id)}
                                   disabled={actionLoading === `toc_${expandedBook.id}`}
-                                  className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded text-xs font-bold transition-colors disabled:opacity-50 border border-slate-300"
+                                  className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 border border-slate-200 shadow-xs whitespace-nowrap"
                                 >
                                   {actionLoading === `toc_${expandedBook.id}` ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
                                   목차 첨부
@@ -519,7 +520,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                               <button 
                                 onClick={() => setUploadTargetBook(expandedBook)}
                                 disabled={expandedBook.status !== undefined && expandedBook.status !== 'completed'}
-                                className="w-full flex items-center justify-center gap-2 py-2.5 mt-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-colors disabled:opacity-45 shadow-sm"
+                                className="w-full flex items-center justify-center gap-2 py-2.5 mt-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-colors disabled:opacity-45 shadow-sm whitespace-nowrap"
                               >
                                 <CloudUpload size={15} />
                                 공유 서버에 업로드
@@ -528,15 +529,15 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                                 <button 
                                   onClick={() => handleExport(expandedBook.id)}
                                   disabled={actionLoading === `export_${expandedBook.id}`}
-                                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 border border-indigo-200 shadow-sm"
+                                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 border border-slate-200 shadow-xs whitespace-nowrap"
                                 >
-                                  {actionLoading === `export_${expandedBook.id}` ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
+                                  {actionLoading === `export_${expandedBook.id}` ? <Loader2 size={15} className="animate-spin text-indigo-600" /> : <Upload size={15} className="text-indigo-600" />}
                                   파일로 추출
                                 </button>
                                 <button 
                                   onClick={() => handleShareToFolder(expandedBook.id)}
                                   disabled={actionLoading === `share_${expandedBook.id}`}
-                                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 border border-emerald-200 shadow-sm"
+                                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-white hover:bg-indigo-50 text-indigo-700 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 border border-indigo-200 shadow-xs whitespace-nowrap"
                                 >
                                   {actionLoading === `share_${expandedBook.id}` ? <Loader2 size={15} className="animate-spin" /> : <Share2 size={15} />}
                                   공유 폴더로 공유
@@ -548,10 +549,10 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                             <div className="w-full xl:w-2/3 flex flex-col">
                               <div className="flex items-center justify-between mb-4">
                                 <h4 className="text-sm font-bold text-slate-700 flex items-center gap-2">
-                                  <Search size={16} />
+                                  <Search size={16} className="text-indigo-500" />
                                   표지 및 목차 확인
                                 </h4>
-                                <div className="text-xs text-sky-600 font-bold bg-sky-100 px-3 py-1 rounded-full">
+                                <div className="text-xs text-indigo-700 font-semibold bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-full">
                                   총 {expandedBook.totalQuestions}문항
                                 </div>
                               </div>
@@ -559,7 +560,7 @@ export default function LibraryPanel({ authToken = '' }: { authToken?: string })
                               <div className="flex-1 bg-slate-50 rounded-xl border border-slate-200 p-6 flex gap-6 items-center shadow-inner min-h-[260px] overflow-x-auto">
                                 {loadingDetails ? (
                                   <div className="w-full h-full flex flex-col items-center justify-center text-slate-400">
-                                    <Loader2 size={28} className="animate-spin mb-3 text-sky-500" />
+                                    <Loader2 size={28} className="animate-spin mb-3 text-indigo-500" />
                                     <span className="text-sm">이미지를 불러오는 중...</span>
                                   </div>
                                 ) : detailImages.length > 0 ? (

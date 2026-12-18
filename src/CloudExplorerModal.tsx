@@ -485,14 +485,14 @@ export default function CloudExplorerModal({
                 onClick={() => setViewMode('trash')}
                 className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition-colors ${
                   viewMode === 'trash'
-                    ? 'bg-red-100 text-red-700 font-bold'
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200 font-bold'
                     : 'text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                <Trash2 size={14} className={viewMode === 'trash' ? 'text-red-600' : 'text-slate-500'} />
+                <Trash2 size={14} className={viewMode === 'trash' ? 'text-rose-600' : 'text-slate-500'} />
                 <span className="flex-1 text-left">휴지통 ({retentionDays}일 보관)</span>
                 {trash.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
                     {trash.length}
                   </span>
                 )}
@@ -562,7 +562,7 @@ export default function CloudExplorerModal({
                       type="button"
                       onClick={handleEmptyTrash}
                       disabled={Boolean(busyId)}
-                      className="px-3 py-1.5 bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-bold rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-semibold rounded-lg flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
                     >
                       <Trash2 size={13} />
                       휴지통 비우기
@@ -572,7 +572,7 @@ export default function CloudExplorerModal({
                   <button
                     type="button"
                     onClick={() => setShowNewFolderBox((v) => !v)}
-                    className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold rounded-lg flex items-center gap-1.5"
+                    className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold rounded-lg flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <FolderPlus size={13} />
                     새 폴더
@@ -673,7 +673,7 @@ export default function CloudExplorerModal({
                               type="button"
                               onClick={() => handleRestoreTrash(item)}
                               disabled={Boolean(busyId)}
-                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg flex items-center gap-1 disabled:opacity-50"
+                              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1 disabled:opacity-50 whitespace-nowrap shadow-xs"
                             >
                               <RotateCcw size={12} />
                               복구
@@ -682,7 +682,7 @@ export default function CloudExplorerModal({
                               type="button"
                               onClick={() => handlePurgeTrashItem(item)}
                               disabled={Boolean(busyId)}
-                              className="px-3 py-1.5 bg-white hover:bg-red-50 border border-red-200 text-red-600 text-xs font-bold rounded-lg disabled:opacity-50"
+                              className="px-3 py-1.5 bg-white hover:bg-rose-50 border border-rose-200 text-rose-600 text-xs font-semibold rounded-lg disabled:opacity-50 whitespace-nowrap"
                             >
                               영구 삭제
                             </button>
@@ -780,10 +780,10 @@ export default function CloudExplorerModal({
                                       {wb.name}
                                     </span>
                                     <span
-                                      className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                                      className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${
                                         wb.type === 'student'
-                                          ? 'bg-blue-100 text-blue-700'
-                                          : 'bg-orange-100 text-orange-700'
+                                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                          : 'bg-amber-50 text-amber-700 border-amber-200'
                                       }`}
                                     >
                                       {wb.type === 'student'
@@ -793,7 +793,7 @@ export default function CloudExplorerModal({
                                         : '교사용'}
                                     </span>
                                     {wb.alreadyImported && (
-                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold flex items-center gap-0.5">
+                                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold flex items-center gap-0.5">
                                         <CheckCircle2 size={10} />
                                         내 PC 보유중
                                       </span>
@@ -833,10 +833,10 @@ export default function CloudExplorerModal({
                                     type="button"
                                     onClick={() => handleDownloadWorkbook(wb)}
                                     disabled={Boolean(busyId)}
-                                    className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
+                                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap ${
                                       wb.alreadyImported
-                                        ? 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-                                        : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm'
+                                        ? 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-xs'
+                                        : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm'
                                     }`}
                                   >
                                     {busyId === wb.id ? (
@@ -862,7 +862,7 @@ export default function CloudExplorerModal({
                                     type="button"
                                     onClick={() => handleDeleteWorkbook(wb)}
                                     disabled={Boolean(busyId)}
-                                    className="p-2 bg-white border border-slate-200 hover:border-red-300 text-slate-500 hover:text-red-600 rounded-lg disabled:opacity-40"
+                                    className="p-2 bg-white border border-slate-200 hover:border-rose-300 text-slate-500 hover:text-rose-600 rounded-lg disabled:opacity-40"
                                     title="휴지통으로 삭제 (30일 보관)"
                                   >
                                     <Trash2 size={14} />
