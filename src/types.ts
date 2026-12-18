@@ -64,6 +64,20 @@ export interface ElectronAPI {
   shareOdapNoteToFolder: (notePath: string, answerPath?: string | null, studentName?: string) => Promise<{ success: boolean; copiedNotePath?: string; copiedAnswerPath?: string | null; error?: string }>;
   openSharedFolder: (subFolder?: 'workbooks' | 'odapnotes') => Promise<{ success: boolean; error?: string }>;
 
+  // 중앙 클라우드 공유 서버 연동
+  cloudGetTree: (authToken: string) => Promise<CloudTreeResult>;
+  cloudCreateFolder: (authToken: string, folderPath: string) => Promise<{ success: boolean; folderPath?: string; error?: string }>;
+  cloudRenameFolder: (authToken: string, fromPath: string, toPath: string) => Promise<{ success: boolean; error?: string }>;
+  cloudDeleteFolder: (authToken: string, folderPath: string) => Promise<{ success: boolean; movedToTrashCount?: number; error?: string }>;
+  cloudUploadWorkbook: (authToken: string, workbookId: string, folderPath: string) => Promise<{ success: boolean; workbook?: CloudWorkbookItem; error?: string }>;
+  cloudDownloadWorkbook: (authToken: string, workbookId: string) => Promise<{ success: boolean; workbookId?: string; error?: string }>;
+  cloudMoveWorkbook: (authToken: string, workbookId: string, folderPath: string) => Promise<{ success: boolean; error?: string }>;
+  cloudDeleteWorkbook: (authToken: string, workbookId: string) => Promise<{ success: boolean; retentionDays?: number; error?: string }>;
+  cloudRestoreWorkbook: (authToken: string, workbookId: string, folderPath?: string) => Promise<{ success: boolean; error?: string }>;
+  cloudPurgeTrashItem: (authToken: string, workbookId: string) => Promise<{ success: boolean; error?: string }>;
+  cloudEmptyTrash: (authToken: string) => Promise<{ success: boolean; purgedCount?: number; error?: string }>;
+  onCloudTransferProgress: (callback: (data: { workbookId: string; direction: 'upload' | 'download'; message: string; percent: number }) => void) => () => void;
+
   // 설정
   getAppSettings: () => Promise<AppSettings>;
   saveAppSettings: (settings: AppSettings) => Promise<boolean>;
@@ -186,6 +200,7 @@ export interface AppSettings {
   autoEnlargeGraphQuestions?: boolean; // 그래프·도형 문제 자동 확대
   sharedFolderPath?: string; // 공유 폴더 경로
   autoShareOdapNotes?: boolean; // 오답노트 생성 시 공유 폴더 자동 저장
+  cloudServerUrl?: string; // 중앙 공유 서버 URL
 }
 
 export interface SharedWorkbookItem {
@@ -197,4 +212,44 @@ export interface SharedWorkbookItem {
   workbookName?: string;
   totalQuestions?: number;
   alreadyImported?: boolean;
+}
+
+export interface CloudFolder {
+  path: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface CloudWorkbookItem {
+  id: string;
+  name: string;
+  fileName: string;
+  type: 'student' | 'teacher' | 'teacher_quick';
+  totalQuestions: number;
+  grade?: string;
+  publicationYear?: string;
+  publisher?: string;
+  folderPath: string;
+  sizeBytes: number;
+  objectKey: string;
+  uploadedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  deletedBy: string | null;
+  purgeAt: string | null;
+  originalFolderPath: string | null;
+  daysRemaining?: number;
+  alreadyImported?: boolean;
+  localUpdatedAt?: string;
+}
+
+export interface CloudTreeResult {
+  success: boolean;
+  folders: CloudFolder[];
+  workbooks: CloudWorkbookItem[];
+  trash: CloudWorkbookItem[];
+  retentionDays?: number;
+  autoPurgedCount?: number;
+  error?: string;
 }

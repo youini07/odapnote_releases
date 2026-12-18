@@ -23,6 +23,7 @@ import {
   importSharedWorkbook,
   shareOdapNoteToFolder,
 } from './sharedFolder.js';
+import * as cloudLibrary from './cloudLibrary.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -691,6 +692,60 @@ ipcMain.handle('open-shared-folder', async (event, subFolder?: 'workbooks' | 'od
       : ready.dirs.root;
   await shell.openPath(target);
   return { success: true };
+});
+
+// ====== 중앙 클라우드 공유 서버 연동 IPC ======
+
+ipcMain.handle('cloud-get-tree', (_event, authToken: string) => {
+  return cloudLibrary.getCloudTree(authToken);
+});
+
+ipcMain.handle('cloud-create-folder', (_event, authToken: string, folderPath: string) => {
+  return cloudLibrary.createCloudFolder(authToken, folderPath);
+});
+
+ipcMain.handle('cloud-rename-folder', (_event, authToken: string, fromPath: string, toPath: string) => {
+  return cloudLibrary.renameCloudFolder(authToken, fromPath, toPath);
+});
+
+ipcMain.handle('cloud-delete-folder', (_event, authToken: string, folderPath: string) => {
+  return cloudLibrary.deleteCloudFolder(authToken, folderPath);
+});
+
+ipcMain.handle('cloud-upload-workbook', (event, authToken: string, workbookId: string, folderPath: string) => {
+  return cloudLibrary.uploadWorkbookToCloud(authToken, workbookId, folderPath, (progress) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('cloud-transfer-progress', progress);
+    }
+  });
+});
+
+ipcMain.handle('cloud-download-workbook', (event, authToken: string, workbookId: string) => {
+  return cloudLibrary.downloadWorkbookFromCloud(authToken, workbookId, (progress) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('cloud-transfer-progress', progress);
+    }
+  });
+});
+
+ipcMain.handle('cloud-move-workbook', (_event, authToken: string, workbookId: string, folderPath: string) => {
+  return cloudLibrary.moveCloudWorkbook(authToken, workbookId, folderPath);
+});
+
+ipcMain.handle('cloud-delete-workbook', (_event, authToken: string, workbookId: string) => {
+  return cloudLibrary.deleteCloudWorkbook(authToken, workbookId);
+});
+
+ipcMain.handle('cloud-restore-workbook', (_event, authToken: string, workbookId: string, folderPath?: string) => {
+  return cloudLibrary.restoreCloudWorkbook(authToken, workbookId, folderPath);
+});
+
+ipcMain.handle('cloud-purge-trash-item', (_event, authToken: string, workbookId: string) => {
+  return cloudLibrary.purgeCloudTrashItem(authToken, workbookId);
+});
+
+ipcMain.handle('cloud-empty-trash', (_event, authToken: string) => {
+  return cloudLibrary.emptyCloudTrash(authToken);
 });
 
 // ====== 설정 IPC ======

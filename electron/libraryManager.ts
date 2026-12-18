@@ -47,7 +47,10 @@ export async function exportWorkbook(workbookId: string, savePath: string): Prom
  * 문제집 가져오기 (Import)
  * @param filePath 가져올 zip 파일 (.odapbk) 경로
  */
-export async function importWorkbook(filePath: string): Promise<{ success: boolean; error?: string; workbookId?: string }> {
+export async function importWorkbook(
+  filePath: string,
+  fallbackFolderName?: string
+): Promise<{ success: boolean; error?: string; workbookId?: string }> {
   try {
     if (!fs.existsSync(filePath)) {
       return { success: false, error: '파일이 존재하지 않습니다.' };
@@ -111,6 +114,11 @@ export async function importWorkbook(filePath: string): Promise<{ success: boole
     }
     if (workbookData.tocImagePath) {
       workbookData.tocImagePath = path.join(imageDir, path.basename(workbookData.tocImagePath));
+    }
+
+    // 공유 서버 등에서 내려받을 때 로컬 분류 폴더명이 비어 있으면 서버 폴더명을 기본 적용
+    if (!workbookData.folderName && fallbackFolderName) {
+      workbookData.folderName = fallbackFolderName;
     }
 
     saveWorkbook(workbookData);

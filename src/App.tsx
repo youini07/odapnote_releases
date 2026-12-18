@@ -53,9 +53,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [isWorkbookUnlocked, setIsWorkbookUnlocked] = useState(false);
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [appVersion, setAppVersion] = useState<string>('1.3.0');
 
   useEffect(() => {
     window.electronAPI.getAppSettings().then(setSettings);
+    window.electronAPI.getAppVersion().then(setAppVersion).catch(() => {});
   }, []);
 
 
@@ -174,7 +176,7 @@ export default function App() {
                 ODAPNOTE
               </h1>
               <p className="text-[10px] text-indigo-500 font-semibold tracking-wider uppercase">
-                v1.2.7
+                v{appVersion}
               </p>
             </div>
           </div>
@@ -260,7 +262,7 @@ export default function App() {
           
           {activeTab === 'ai_analysis' && (
             <div className="flex flex-col relative h-full">
-              <WorkbookLockGuard isUnlocked={isWorkbookUnlocked} onUnlock={() => setIsWorkbookUnlocked(true)} />
+              <WorkbookLockGuard isUnlocked={isWorkbookUnlocked} onUnlock={() => setIsWorkbookUnlocked(true)} authToken={authToken} />
             </div>
           )}
           
@@ -269,7 +271,7 @@ export default function App() {
               <OdapNotePanel />
             </div>
           )}
-          {activeTab === 'library' && <LibraryPanel />}
+          {activeTab === 'library' && <LibraryPanel authToken={authToken} />}
           {activeTab === 'materials' && <PlaceholderPanel title="자료·시험지" description="학원 자체 시험지를 관리하세요." />}
           {activeTab === 'school_exams' && <PlaceholderPanel title="학교 기출" description="주변 학교 기출문제를 관리하세요." />}
           {activeTab === 'csat_exams' && <PlaceholderPanel title="수능·모의고사" description="전국연합 평가 자료를 관리하세요." />}

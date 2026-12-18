@@ -3,7 +3,7 @@
 // ================================================================
 
 import { useState, useEffect, useRef } from 'react';
-import { Settings, HardDrive, FileText, Printer, RefreshCw, CheckCircle2, AlertCircle, Lock, Folder, KeyRound, UserCircle, FolderSync, Sparkles, Maximize2 } from 'lucide-react';
+import { Settings, HardDrive, FileText, Printer, RefreshCw, CheckCircle2, AlertCircle, Lock, Folder, KeyRound, UserCircle, FolderSync, Sparkles, Maximize2, Cloud } from 'lucide-react';
 import type { AppSettings } from './types';
 import { ChangePasswordModal } from './ChangePasswordModal';
 
@@ -345,6 +345,38 @@ export default function SettingsPanel({ token, onSettingsChange }: SettingsPanel
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* 중앙 공유 서버 연동 */}
+            <div className="bg-white shadow-sm border border-slate-200 rounded-xl p-5">
+              <h3 className="text-sm font-semibold text-slate-800 mb-2 flex items-center gap-2">
+                <Cloud size={15} className="text-indigo-600" />
+                중앙 공유 서버 연결 주소
+              </h3>
+              <p className="text-[11px] text-slate-500 mb-3 leading-relaxed">
+                로그인한 모든 PC에서 문제집을 폴더별로 공유하고 휴지통(30일 보관)을 사용할 수 있는 클라우드 서버 주소입니다. (기본값 자동 연결)
+              </p>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={settings.cloudServerUrl ?? 'https://odapnote-storage-server-production.up.railway.app'}
+                  onChange={(e) => setSettings({ ...settings, cloudServerUrl: e.target.value })}
+                  placeholder="https://odapnote-storage-server-production.up.railway.app"
+                  className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 text-xs font-mono focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings({
+                      ...settings,
+                      cloudServerUrl: 'https://odapnote-storage-server-production.up.railway.app',
+                    })
+                  }
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-medium rounded-lg whitespace-nowrap"
+                >
+                  기본값
+                </button>
               </div>
             </div>
 

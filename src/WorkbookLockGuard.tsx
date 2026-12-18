@@ -5,9 +5,10 @@ import WorkbookPanel from './WorkbookPanel';
 interface Props {
   isUnlocked: boolean;
   onUnlock: () => void;
+  authToken?: string;
 }
 
-export default function WorkbookLockGuard({ isUnlocked, onUnlock }: Props) {
+export default function WorkbookLockGuard({ isUnlocked, onUnlock, authToken = '' }: Props) {
   const [password, setPassword] = useState('');
   const [expectedPassword, setExpectedPassword] = useState<string | null>(null);
   const [isChecking, setIsChecking] = useState(true);
@@ -40,14 +41,14 @@ export default function WorkbookLockGuard({ isUnlocked, onUnlock }: Props) {
 
   // 이미 해제된 상태면 WorkbookPanel 렌더링
   if (isUnlocked) {
-    return <WorkbookPanel />;
+    return <WorkbookPanel authToken={authToken} />;
   }
 
   if (isChecking) return null;
 
   // 잠금 기능이 비활성화된 경우에도 WorkbookPanel 렌더링
   if (!isLockEnabled) {
-    return <WorkbookPanel />;
+    return <WorkbookPanel authToken={authToken} />;
   }
 
   return (

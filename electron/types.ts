@@ -134,6 +134,7 @@ export interface AppSettings {
   autoEnlargeGraphQuestions?: boolean; // 그래프·세로 긴 문제 오답노트 자동 확대
   sharedFolderPath?: string; // 문제집/오답노트 공유 폴더 경로
   autoShareOdapNotes?: boolean; // 오답노트 생성 시 공유 폴더 자동 복사 여부
+  cloudServerUrl?: string; // 중앙 공유 서버 URL
 }
 
 /** 공유 폴더 내 문제집 패키지 정보 */
@@ -146,6 +147,48 @@ export interface SharedWorkbookItem {
   workbookName?: string;
   totalQuestions?: number;
   alreadyImported?: boolean;
+}
+
+/** 중앙 공유 서버 폴더 항목 */
+export interface CloudFolder {
+  path: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+/** 중앙 공유 서버 문제집 항목 */
+export interface CloudWorkbookItem {
+  id: string;
+  name: string;
+  fileName: string;
+  type: 'student' | 'teacher' | 'teacher_quick';
+  totalQuestions: number;
+  grade?: string;
+  publicationYear?: string;
+  publisher?: string;
+  folderPath: string;
+  sizeBytes: number;
+  objectKey: string;
+  uploadedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  deletedBy: string | null;
+  purgeAt: string | null;
+  originalFolderPath: string | null;
+  daysRemaining?: number;
+  alreadyImported?: boolean;
+  localUpdatedAt?: string;
+}
+
+export interface CloudTreeResult {
+  success: boolean;
+  folders: CloudFolder[];
+  workbooks: CloudWorkbookItem[];
+  trash: CloudWorkbookItem[];
+  retentionDays?: number;
+  autoPurgedCount?: number;
+  error?: string;
 }
 
 /** Electron API */

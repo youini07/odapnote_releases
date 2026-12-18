@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Download, Upload, Search, Book, Image as ImageIcon, Trash2, FolderOpen, Calendar, Clock, Loader2, RefreshCw, ChevronDown, ChevronUp, Edit2, Save, FileText, Share2, FolderSync } from 'lucide-react';
+import { Download, Upload, Search, Book, Image as ImageIcon, Trash2, FolderOpen, Calendar, Clock, Loader2, RefreshCw, ChevronDown, ChevronUp, Edit2, Save, FileText, Share2, FolderSync, Cloud, CloudUpload } from 'lucide-react';
 import type { Workbook, Question } from './types';
 import SharedWorkbooksModal from './SharedWorkbooksModal';
+import CloudExplorerModal from './CloudExplorerModal';
+import CloudUploadModal from './CloudUploadModal';
 
 interface EBook extends Workbook {
   coverImage?: string;
@@ -9,12 +11,14 @@ interface EBook extends Workbook {
   questions?: Question[];
 }
 
-export default function LibraryPanel() {
+export default function LibraryPanel({ authToken = '' }: { authToken?: string }) {
   const [ebooks, setEbooks] = useState<EBook[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [showSharedModal, setShowSharedModal] = useState(false);
+  const [showCloudModal, setShowCloudModal] = useState(false);
+  const [uploadTargetBook, setUploadTargetBook] = useState<Workbook | null>(null);
   
   // 선택된 책의 ID
   const [expandedBookId, setExpandedBookId] = useState<string | null>(null);
@@ -278,6 +282,13 @@ export default function LibraryPanel() {
             <RefreshCw size={18} />
           </button>
           <button
+            onClick={() => setShowCloudModal(true)}
+            className="flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold rounded-xl shadow-sm transition-all"
+          >
+            <Cloud size={16} />
+            공유 서버 라이브러리
+          </button>
+          <button
             onClick={() => setShowSharedModal(true)}
             className="flex items-center gap-2 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-sm font-bold rounded-xl transition-all"
           >
@@ -505,6 +516,14 @@ export default function LibraryPanel() {
                                 </button>
                               </div>
                               
+                              <button 
+                                onClick={() => setUploadTargetBook(expandedBook)}
+                                disabled={expandedBook.status !== undefined && expandedBook.status !== 'completed'}
+                                className="w-full flex items-center justify-center gap-2 py-2.5 mt-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-colors disabled:opacity-45 shadow-sm"
+                              >
+                                <CloudUpload size={15} />
+                                공유 서버에 업로드
+                              </button>
                               <div className="flex items-center gap-2 mt-2">
                                 <button 
                                   onClick={() => handleExport(expandedBook.id)}
@@ -580,6 +599,19 @@ export default function LibraryPanel() {
         isOpen={showSharedModal}
         onClose={() => setShowSharedModal(false)}
         onImported={loadLibrary}
+      />
+      <CloudExplorerModal
+        isOpen={showCloudModal}
+        authToken={authToken}
+        onClose={() => setShowCloudModal(false)}
+        onDownloaded={loadLibrary}
+      />
+      <CloudUploadModal
+        isOpen={Boolean(uploadTargetBook)}
+        authToken={authToken}
+        workbook={uploadTargetBook}
+        onClose={() => setUploadTargetBook(null)}
+        onUploaded={loadLibrary}
       />
     </div>
   );

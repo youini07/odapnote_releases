@@ -4,9 +4,11 @@
 // ================================================================
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Upload, BookOpen, Trash2, Link, Search, FileText, Loader2, AlertCircle, CheckCircle2, Image, ChevronDown, ChevronUp, RefreshCw, FolderOpen, Edit2, Save, X, Share2, FolderSync } from 'lucide-react';
+import { Upload, BookOpen, Trash2, Link, Search, FileText, Loader2, AlertCircle, CheckCircle2, Image, ChevronDown, ChevronUp, RefreshCw, FolderOpen, Edit2, Save, X, Share2, FolderSync, Cloud, CloudUpload } from 'lucide-react';
 import type { Workbook, Question } from './types';
 import SharedWorkbooksModal from './SharedWorkbooksModal';
+import CloudExplorerModal from './CloudExplorerModal';
+import CloudUploadModal from './CloudUploadModal';
 
 // ===================== 독립된 페이지 검색 컴포넌트 =====================
 function PageSearchInput({ onSearch }: { onSearch: (page: number) => void }) {
@@ -46,7 +48,7 @@ function PageSearchInput({ onSearch }: { onSearch: (page: number) => void }) {
   );
 }
 
-export default function WorkbookPanel() {
+export default function WorkbookPanel({ authToken = '' }: { authToken?: string }) {
   const [workbooks, setWorkbooks] = useState<Workbook[]>([]);
   const [analyzingJobs, setAnalyzingJobs] = useState<Record<string, { message: string, percent: number }>>({});
   const [selectedType, setSelectedType] = useState<'student' | 'teacher' | 'teacher_quick'>('student');
@@ -60,6 +62,8 @@ export default function WorkbookPanel() {
   const [pairingMode, setPairingMode] = useState<string | null>(null); // 매칭할 문제집 ID
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showSharedModal, setShowSharedModal] = useState(false);
+  const [showCloudModal, setShowCloudModal] = useState(false);
+  const [uploadTargetWorkbook, setUploadTargetWorkbook] = useState<Workbook | null>(null);
   const [sharingWorkbookId, setSharingWorkbookId] = useState<string | null>(null);
 
   const handleShareWorkbook = async (workbookId: string, name: string) => {
@@ -327,6 +331,7 @@ export default function WorkbookPanel() {
                     onReloadData={() => handleReloadData(wb.id)}
                     onUpdateFolder={(folder) => handleUpdateFolder(wb.id, folder)}
                     onShareToFolder={() => handleShareWorkbook(wb.id, wb.name)}
+                    onUploadToCloud={() => setUploadTargetWorkbook(wb)}
                     isSharing={sharingWorkbookId === wb.id}
                     jobProgress={analyzingJobs[wb.id]}
                   />
@@ -353,13 +358,22 @@ export default function WorkbookPanel() {
             <Upload size={20} className="text-indigo-600" />
             PDF 문제집 분석
           </h2>
-          <button
-            onClick={() => setShowSharedModal(true)}
-            className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5"
-          >
-            <FolderSync size={14} />
-            공유 폴더 문제집함
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowCloudModal(true)}
+              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <Cloud size={14} />
+              공유 서버 라이브러리
+            </button>
+            <button
+              onClick={() => setShowSharedModal(true)}
+              className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5"
+            >
+              <FolderSync size={14} />
+              공유 폴더함
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-end gap-4">
@@ -509,6 +523,23 @@ export default function WorkbookPanel() {
         onImported={loadWorkbooks}
       />
 
+      {/* 중앙 공유 서버 탐색기 모달 */}
+      <CloudExplorerModal
+        isOpen={showCloudModal}
+        authToken={authToken}
+        onClose={() => setShowCloudModal(false)}
+        onDownloaded={loadWorkbooks}
+      />
+
+      {/* 중앙 공유 서버 업로드 모달 */}
+      <CloudUploadModal
+        isOpen={Boolean(uploadTargetWorkbook)}
+        authToken={authToken}
+        workbook={uploadTargetWorkbook}
+        onClose={() => setUploadTargetWorkbook(null)}
+        onUploaded={loadWorkbooks}
+      />
+
       {/* 삭제 확인 모달 */}
       {workbookToDelete && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
@@ -576,13 +607,14 @@ interface WorkbookCardProps {
   onReloadData: () => void;
   onUpdateFolder: (folderName: string) => void;
   onShareToFolder: () => void;
+  onUploadToCloud: () => void;
   isSharing?: boolean;
   jobProgress?: { message: string, percent: number };
 }
 
 function WorkbookCard({
   workbook, allWorkbooks, isExpanded, questions, questionImages,
-  pairingMode, onToggleExpand, onDelete, onStartPairing, onCancelPairing, onPairWith, onResumeAnalysis, onCancelAnalysis, onRescan, onReloadData, onUpdateFolder, onShareToFolder, isSharing, jobProgress
+  pairingMode, onToggleExpand, onDelete, onStartPairing, onCancelPairing, onPairWith, onResumeAnalysis, onCancelAnalysis, onRescan, onReloadData, onUpdateFolder, onShareToFolder, onUploadToCloud, isSharing, jobProgress
 }: WorkbookCardProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isEditingFolder, setIsEditingFolder] = useState(false);
@@ -754,6 +786,15 @@ function WorkbookCard({
               className="px-2 py-1 text-[11px] text-red-400 bg-red-500/10 hover:bg-red-500/20 rounded border border-red-500/30 transition-colors"
             >
               분석 정지
+            </button>
+          )}
+          {workbook.status === 'completed' && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onUploadToCloud(); }}
+              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-500/10 rounded-md transition-colors"
+              title="공유 서버에 업로드"
+            >
+              <CloudUpload size={14} />
             </button>
           )}
           <button

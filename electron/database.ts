@@ -334,6 +334,7 @@ export function getAppSettings(): AppSettings {
     autoEnlargeGraphQuestions: true,
     sharedFolderPath: '',
     autoShareOdapNotes: false,
+    cloudServerUrl: 'https://odapnote-storage-server-production.up.railway.app',
   };
   
   const savedSettings = readJson<AppSettings>(filePath, defaults);

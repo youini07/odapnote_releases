@@ -90,6 +90,24 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('share-odap-note-to-folder', notePath, answerPath, studentName),
   openSharedFolder: (subFolder?: 'workbooks' | 'odapnotes') => ipcRenderer.invoke('open-shared-folder', subFolder),
 
+  // ====== 중앙 클라우드 공유 서버 연동 ======
+  cloudGetTree: (authToken: string) => ipcRenderer.invoke('cloud-get-tree', authToken),
+  cloudCreateFolder: (authToken: string, folderPath: string) => ipcRenderer.invoke('cloud-create-folder', authToken, folderPath),
+  cloudRenameFolder: (authToken: string, fromPath: string, toPath: string) => ipcRenderer.invoke('cloud-rename-folder', authToken, fromPath, toPath),
+  cloudDeleteFolder: (authToken: string, folderPath: string) => ipcRenderer.invoke('cloud-delete-folder', authToken, folderPath),
+  cloudUploadWorkbook: (authToken: string, workbookId: string, folderPath: string) => ipcRenderer.invoke('cloud-upload-workbook', authToken, workbookId, folderPath),
+  cloudDownloadWorkbook: (authToken: string, workbookId: string) => ipcRenderer.invoke('cloud-download-workbook', authToken, workbookId),
+  cloudMoveWorkbook: (authToken: string, workbookId: string, folderPath: string) => ipcRenderer.invoke('cloud-move-workbook', authToken, workbookId, folderPath),
+  cloudDeleteWorkbook: (authToken: string, workbookId: string) => ipcRenderer.invoke('cloud-delete-workbook', authToken, workbookId),
+  cloudRestoreWorkbook: (authToken: string, workbookId: string, folderPath?: string) => ipcRenderer.invoke('cloud-restore-workbook', authToken, workbookId, folderPath),
+  cloudPurgeTrashItem: (authToken: string, workbookId: string) => ipcRenderer.invoke('cloud-purge-trash-item', authToken, workbookId),
+  cloudEmptyTrash: (authToken: string) => ipcRenderer.invoke('cloud-empty-trash', authToken),
+  onCloudTransferProgress: (callback: (data: { workbookId: string; direction: 'upload' | 'download'; message: string; percent: number }) => void) => {
+    const listener = (_event: any, value: any) => callback(value);
+    ipcRenderer.on('cloud-transfer-progress', listener);
+    return () => ipcRenderer.removeListener('cloud-transfer-progress', listener);
+  },
+
   // ====== 설정 ======
   getAppSettings: () => ipcRenderer.invoke('get-app-settings'),
   saveAppSettings: (settings: any) => ipcRenderer.invoke('save-app-settings', settings),
